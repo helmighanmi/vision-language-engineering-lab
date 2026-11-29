@@ -167,8 +167,8 @@ class FakeModels:
 def fake_liteparse(monkeypatch: pytest.MonkeyPatch):
     """Install a fake liteparse module for every test in this file."""
     module = types.ModuleType("liteparse")
-    setattr(module, "LiteParse", FakeLiteParse)
-    setattr(module, "models", FakeModels)
+    module.__dict__["LiteParse"] = FakeLiteParse
+    module.__dict__["models"] = FakeModels
     monkeypatch.setitem(sys.modules, "liteparse", module)
     # Reset state
     FakeLiteParse.result = None
