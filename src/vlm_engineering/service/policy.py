@@ -18,6 +18,7 @@ when remote support is implemented end-to-end.
 from __future__ import annotations
 
 import ipaddress
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -84,16 +85,18 @@ def _is_internal_host(host: str) -> bool:
     )
 
 
-def _enforce_media_root(path: Path, root: Path, root_name: str, label: str) -> Path:
-    """Return ``path`` only if it is contained within ``root`` after resolution."""
-    # codeql[py/path-injection] Containment is verified by relative_to below.
-    resolved_path = path.resolve()
-    resolved_root = root.resolve()
-    try:
-        resolved_path.relative_to(resolved_root)
-    except ValueError:
-        raise InputValidationError(f"{label} escapes {root_name}: {resolved_path}") from None
-    return resolved_path
+def _enforce_media_root(path: Path | str, root: Path, root_name: str, label: str) -> Path:
+    """Return ``path`` only if it is contained within ``root`` after resolution.
+
+    Uses ``os.path.realpath`` for normalization and a ``startswith`` prefix
+    check for containment. This is the pattern CodeQL recognises as a valid
+    path-injection sanitizer (Path.resolve/relative_to are not recognised).
+    """
+    normalized = os.path.realpath(str(path))
+    root_str = os.path.realpath(str(root))
+    if normalized != root_str and not normalized.startswith(root_str + os.sep):
+        raise InputValidationError(f"{label} escapes {root_name}: {normalized}")
+    return Path(normalized)
 
 
 def _local_media_path(reference: str, config: ServiceConfig) -> Path:
@@ -104,17 +107,18 @@ def _local_media_path(reference: str, config: ServiceConfig) -> Path:
         raise InputValidationError(
             f"Unsupported image scheme {scheme!r}; use a local path or an http(s) URL."
         )
-    # codeql[py/path-injection] Path is validated against media root before use.
-    raw_path = Path(unquote(parts.path)) if scheme == "file" else Path(reference).expanduser()
+    raw = unquote(parts.path) if scheme == "file" else reference
+    # Expand ~ on the string before normalization (os.path.expanduser is not a
+    # filesystem access, unlike Path.expanduser).
+    raw = os.path.expanduser(raw)
     root = config.media_root
     if root is None:
         raise InputValidationError(f"Local image paths require {MEDIA_ROOT_ENV} to be configured.")
-    # Relative references are joined to the media root before resolution, so
-    # ``diagram.png`` resolves under ``media_root`` rather than the CWD.
-    if not raw_path.is_absolute():
-        raw_path = root / raw_path
-    # codeql[py/path-injection] _enforce_media_root validates containment.
-    return _enforce_media_root(raw_path.resolve(), root.resolve(), MEDIA_ROOT_ENV, "image")
+    # Relative references are joined to the media root before normalization,
+    # so ``diagram.png`` resolves under ``media_root`` rather than the CWD.
+    if not os.path.isabs(raw):
+        raw = os.path.join(str(root), raw)
+    return _enforce_media_root(raw, root, MEDIA_ROOT_ENV, "image")
 
 
 def resolve_media_reference(reference: str, config: ServiceConfig) -> str:
@@ -174,15 +178,13 @@ def resolve_media_entries(
         path = _local_media_path(value, config)
         if path.is_dir():
             pattern = "**/*" if recursive else "*"
-            root = config.media_root.resolve()  # type: ignore[union-attr]
+            assert config.media_root is not None  # guaranteed by _local_media_path
+            root = config.media_root
             entries.extend(
                 sorted(
-                    str(candidate.resolve())
+                    str(_enforce_media_root(candidate, root, MEDIA_ROOT_ENV, "expanded file"))
                     for candidate in path.glob(pattern)
-                    if candidate.is_file()
-                    and candidate.suffix.lower() in allowed
-                    and _enforce_media_root(candidate.resolve(), root, MEDIA_ROOT_ENV, "expanded file")
-                    == candidate.resolve()
+                    if candidate.is_file() and candidate.suffix.lower() in allowed
                 )
             )
             continue
@@ -219,10 +221,8 @@ def resolve_local_document(reference: str, config: ServiceConfig) -> Path:
     if urlsplit(value).scheme.lower() in _REMOTE_SCHEMES:
         raise InputValidationError("Remote documents are not supported; upload or mount a local file.")
     path = _local_media_path(value, config)
-    # codeql[py/path-injection] path came from _local_media_path containment check.
     if not path.exists():
         raise InputValidationError(f"Document path does not exist: {path}")
-    # codeql[py/path-injection] path came from _local_media_path containment check.
     if not path.is_file():
         raise InputValidationError(f"Document path is not a file: {path}")
     return path
@@ -246,13 +246,7 @@ def resolve_output_path(reference: str, config: ServiceConfig) -> Path:
     root = config.output_root
     if root is None:
         raise InputValidationError(f"Server-side output requires {OUTPUT_ROOT_ENV} to be configured.")
-    return _enforce_media_root(
-        # codeql[py/path-injection] Enforced by _enforce_media_root below.
-        (root / candidate).resolve(),
-        root.resolve(),
-        OUTPUT_ROOT_ENV,
-        "output",
-    )
+    return _enforce_media_root(str(root / candidate), root, OUTPUT_ROOT_ENV, "output")
 
 
 def reject_model_overrides(
