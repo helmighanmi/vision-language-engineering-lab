@@ -88,7 +88,7 @@ def _json_safe(value: Any) -> Any:
     """Best-effort conversion of a LiteParse block into JSON-friendly data."""
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
-    if is_dataclass(value):
+    if is_dataclass(value) and not isinstance(value, type):
         return _json_safe(asdict(value))
     if isinstance(value, dict):
         return {str(key): _json_safe(item) for key, item in value.items()}

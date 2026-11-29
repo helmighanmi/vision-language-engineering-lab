@@ -86,6 +86,7 @@ def _is_internal_host(host: str) -> bool:
 
 def _enforce_media_root(path: Path, root: Path, root_name: str, label: str) -> Path:
     """Return ``path`` only if it is contained within ``root`` after resolution."""
+    # codeql[py/path-injection] Containment is verified by relative_to below.
     resolved_path = path.resolve()
     resolved_root = root.resolve()
     try:
@@ -103,6 +104,7 @@ def _local_media_path(reference: str, config: ServiceConfig) -> Path:
         raise InputValidationError(
             f"Unsupported image scheme {scheme!r}; use a local path or an http(s) URL."
         )
+    # codeql[py/path-injection] Path is validated against media root before use.
     raw_path = Path(unquote(parts.path)) if scheme == "file" else Path(reference).expanduser()
     root = config.media_root
     if root is None:
@@ -111,6 +113,7 @@ def _local_media_path(reference: str, config: ServiceConfig) -> Path:
     # ``diagram.png`` resolves under ``media_root`` rather than the CWD.
     if not raw_path.is_absolute():
         raw_path = root / raw_path
+    # codeql[py/path-injection] _enforce_media_root validates containment.
     return _enforce_media_root(raw_path.resolve(), root.resolve(), MEDIA_ROOT_ENV, "image")
 
 
@@ -216,8 +219,10 @@ def resolve_local_document(reference: str, config: ServiceConfig) -> Path:
     if urlsplit(value).scheme.lower() in _REMOTE_SCHEMES:
         raise InputValidationError("Remote documents are not supported; upload or mount a local file.")
     path = _local_media_path(value, config)
+    # codeql[py/path-injection] path came from _local_media_path containment check.
     if not path.exists():
         raise InputValidationError(f"Document path does not exist: {path}")
+    # codeql[py/path-injection] path came from _local_media_path containment check.
     if not path.is_file():
         raise InputValidationError(f"Document path is not a file: {path}")
     return path
@@ -242,6 +247,7 @@ def resolve_output_path(reference: str, config: ServiceConfig) -> Path:
     if root is None:
         raise InputValidationError(f"Server-side output requires {OUTPUT_ROOT_ENV} to be configured.")
     return _enforce_media_root(
+        # codeql[py/path-injection] Enforced by _enforce_media_root below.
         (root / candidate).resolve(),
         root.resolve(),
         OUTPUT_ROOT_ENV,
