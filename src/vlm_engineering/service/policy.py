@@ -220,7 +220,21 @@ def resolve_local_document(reference: str, config: ServiceConfig) -> Path:
     value = reference.strip()
     if urlsplit(value).scheme.lower() in _REMOTE_SCHEMES:
         raise InputValidationError("Remote documents are not supported; upload or mount a local file.")
-    path = _local_media_path(value, config)
+    # Inline the media-root validation so CodeQL's normalize+startswith
+    # barrier guard applies directly to the path.exists()/is_file() sinks.
+    parts = urlsplit(value)
+    raw = unquote(parts.path) if parts.scheme.lower() == "file" else value
+    raw = os.path.expanduser(raw)
+    root = config.media_root
+    if root is None:
+        raise InputValidationError(f"Local image paths require {MEDIA_ROOT_ENV} to be configured.")
+    if not os.path.isabs(raw):
+        raw = os.path.join(str(root), raw)
+    normalized = os.path.realpath(raw)
+    root_str = os.path.realpath(str(root))
+    if normalized != root_str and not normalized.startswith(root_str + os.sep):
+        raise InputValidationError(f"document escapes {MEDIA_ROOT_ENV}: {normalized}")
+    path = Path(normalized)
     if not path.exists():
         raise InputValidationError(f"Document path does not exist: {path}")
     if not path.is_file():
