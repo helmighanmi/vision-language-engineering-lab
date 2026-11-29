@@ -230,16 +230,20 @@ def resolve_local_document(reference: str, config: ServiceConfig) -> Path:
         raise InputValidationError(f"Local image paths require {MEDIA_ROOT_ENV} to be configured.")
     if not os.path.isabs(raw):
         raw = os.path.join(str(root), raw)
-    normalized = os.path.realpath(raw)
-    root_str = os.path.realpath(str(root))
-    if normalized != root_str and not normalized.startswith(root_str + os.sep):
-        raise InputValidationError(f"document escapes {MEDIA_ROOT_ENV}: {normalized}")
-    path = Path(normalized)
-    if not path.exists():  # lgtm[py/path-injection] normalized + startswith above
-        raise InputValidationError(f"Document path does not exist: {path}")
-    if not path.is_file():  # lgtm[py/path-injection] normalized + startswith above
-        raise InputValidationError(f"Document path is not a file: {path}")
-    return path
+    # Normalize then verify prefix with a simple startswith guard. This is the
+    # exact pattern CodeQL's py/path-injection sanitizer recognises.
+    fullpath = os.path.realpath(raw)
+    base_path = os.path.realpath(str(root)) + os.sep
+    if not fullpath.startswith(base_path):
+        raise InputValidationError(f"document escapes {MEDIA_ROOT_ENV}: {fullpath}")
+    # Reject the root itself (a directory) with the expected "not a file" error.
+    if fullpath.rstrip(os.sep) == base_path.rstrip(os.sep):
+        raise InputValidationError(f"Document path is not a file: {fullpath}")
+    if not os.path.exists(fullpath):
+        raise InputValidationError(f"Document path does not exist: {fullpath}")
+    if not os.path.isfile(fullpath):
+        raise InputValidationError(f"Document path is not a file: {fullpath}")
+    return Path(fullpath)
 
 
 def resolve_output_path(reference: str, config: ServiceConfig) -> Path:

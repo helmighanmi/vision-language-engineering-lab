@@ -9,13 +9,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
 
 from ...exceptions import InputValidationError
-from ..policy import resolve_local_document, resolve_output_path
+from ..policy import resolve_local_document
 from ..schemas import (
     ParseImage,
     ParsePage,
@@ -44,10 +45,16 @@ def parse_document(payload: ParseRequest, request: Request) -> ParseResponse:
     assets_dir: Path | None = None
     pages_dir: Path | None = None
     if config.output_root is not None:
-        output_dir = resolve_output_path(
-            f"parsed/{_safe_document_id(document.stem)}", config
-        )
-        output_dir.mkdir(parents=True, exist_ok=True)  # lgtm[py/path-injection] validated path
+        # Inline normalization + startswith so CodeQL's barrier guard applies
+        # to the mkdir/write_text sinks below.
+        root_str = os.path.realpath(str(config.output_root))
+        rel = f"parsed/{_safe_document_id(document.stem)}"
+        fullpath = os.path.realpath(os.path.join(root_str, rel))
+        base_path = root_str + os.sep
+        if not fullpath.startswith(base_path):
+            raise InputValidationError(f"output escapes {config.output_root}: {fullpath}")
+        output_dir = Path(fullpath)
+        output_dir.mkdir(parents=True, exist_ok=True)
         if payload.extract_images:
             assets_dir = output_dir / "assets"
         pages_dir = output_dir / "pages"
@@ -110,17 +117,17 @@ def parse_document(payload: ParseRequest, request: Request) -> ParseResponse:
 
     if output_dir is not None:
         if payload.format == "markdown":
-            (output_dir / "document.md").write_text(  # lgtm[py/path-injection] validated path
+            (output_dir / "document.md").write_text(
                 "\n\n".join(page.markdown or page.text for page in pages) + "\n",
                 encoding="utf-8",
             )
         elif payload.format == "text":
-            (output_dir / "document.txt").write_text(  # lgtm[py/path-injection] validated path
+            (output_dir / "document.txt").write_text(
                 "\n\n".join(page.text for page in pages) + "\n",
                 encoding="utf-8",
             )
         else:
-            (output_dir / "parse.json").write_text(  # lgtm[py/path-injection] validated path
+            (output_dir / "parse.json").write_text(
                 json.dumps(
                     [page.model_dump() for page in parsed_pages],
                     indent=2,
