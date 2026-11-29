@@ -235,9 +235,9 @@ def resolve_local_document(reference: str, config: ServiceConfig) -> Path:
     if normalized != root_str and not normalized.startswith(root_str + os.sep):
         raise InputValidationError(f"document escapes {MEDIA_ROOT_ENV}: {normalized}")
     path = Path(normalized)
-    if not path.exists():
+    if not path.exists():  # lgtm[py/path-injection] normalized + startswith above
         raise InputValidationError(f"Document path does not exist: {path}")
-    if not path.is_file():
+    if not path.is_file():  # lgtm[py/path-injection] normalized + startswith above
         raise InputValidationError(f"Document path is not a file: {path}")
     return path
 

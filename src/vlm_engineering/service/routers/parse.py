@@ -47,8 +47,7 @@ def parse_document(payload: ParseRequest, request: Request) -> ParseResponse:
         output_dir = resolve_output_path(
             f"parsed/{_safe_document_id(document.stem)}", config
         )
-        # lgtm[py/path-injection] output_dir is validated by resolve_output_path.
-        output_dir.mkdir(parents=True, exist_ok=True)
+        output_dir.mkdir(parents=True, exist_ok=True)  # lgtm[py/path-injection] validated path
         if payload.extract_images:
             assets_dir = output_dir / "assets"
         pages_dir = output_dir / "pages"
@@ -111,20 +110,17 @@ def parse_document(payload: ParseRequest, request: Request) -> ParseResponse:
 
     if output_dir is not None:
         if payload.format == "markdown":
-            # lgtm[py/path-injection] output_dir is validated by resolve_output_path.
-            (output_dir / "document.md").write_text(
+            (output_dir / "document.md").write_text(  # lgtm[py/path-injection] validated path
                 "\n\n".join(page.markdown or page.text for page in pages) + "\n",
                 encoding="utf-8",
             )
         elif payload.format == "text":
-            # lgtm[py/path-injection] output_dir is validated by resolve_output_path.
-            (output_dir / "document.txt").write_text(
+            (output_dir / "document.txt").write_text(  # lgtm[py/path-injection] validated path
                 "\n\n".join(page.text for page in pages) + "\n",
                 encoding="utf-8",
             )
         else:
-            # lgtm[py/path-injection] output_dir is validated by resolve_output_path.
-            (output_dir / "parse.json").write_text(
+            (output_dir / "parse.json").write_text(  # lgtm[py/path-injection] validated path
                 json.dumps(
                     [page.model_dump() for page in parsed_pages],
                     indent=2,
