@@ -35,6 +35,13 @@ def reranking_model(config: ServiceConfig) -> str | None:
     return _retrieval_model(config, "Reranker")
 
 
+def ocr_model(config: ServiceConfig) -> str | None:
+    """Return the configured OCR backend label without importing LiteParse."""
+    if config.ocr_backend == "none":
+        return None
+    return config.ocr_backend
+
+
 def _qwen_model(config: ServiceConfig) -> str:
     if config.model_path is not None:
         return str(config.model_path)

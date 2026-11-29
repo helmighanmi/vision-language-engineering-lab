@@ -24,6 +24,8 @@ from fastapi.responses import JSONResponse
 from ..exceptions import (
     InputValidationError,
     ModelLoadError,
+    OCRError,
+    OCRTimeoutError,
     OptionalDependencyError,
     VLMEngineeringError,
 )
@@ -118,6 +120,8 @@ def exception_handlers() -> dict[type[Exception], ExceptionHandler]:
         ),
         ImportError: _constant(status.HTTP_503_SERVICE_UNAVAILABLE, "dependency_unavailable"),
         ModelLoadError: _constant(status.HTTP_503_SERVICE_UNAVAILABLE, "model_unavailable"),
+        OCRTimeoutError: _constant(status.HTTP_504_GATEWAY_TIMEOUT, "ocr_timeout"),
+        OCRError: _constant(status.HTTP_400_BAD_REQUEST, "ocr_error"),
         ServiceBusyError: busy_error_response,
         AuthenticationError: unauthorized_response,
         JobNotFoundError: _constant(status.HTTP_404_NOT_FOUND, "not_found"),

@@ -33,6 +33,26 @@ _REMOTE_DISABLED = (
 SUPPORTED_IMAGE_EXTENSIONS = frozenset(
     {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}
 )
+SUPPORTED_DOCUMENT_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS | frozenset(
+    {
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".docm",
+        ".odt",
+        ".rtf",
+        ".ppt",
+        ".pptx",
+        ".pptm",
+        ".odp",
+        ".xls",
+        ".xlsx",
+        ".xlsm",
+        ".ods",
+        ".csv",
+        ".tsv",
+    }
+)
 
 # Ports never allowed for remote image fetching, even when remote images are
 # explicitly enabled. Covers common internal/service metadata ports.
@@ -132,6 +152,7 @@ def resolve_media_entries(
     config: ServiceConfig,
     *,
     recursive: bool = False,
+    extensions: frozenset[str] | None = None,
 ) -> list[str]:
     """Expand ingest references into a deterministic list of allowed images.
 
@@ -140,6 +161,7 @@ def resolve_media_entries(
     are kept. Every expanded file is validated against the media root, so a
     symlink inside the media root cannot smuggle an outside file into a job.
     """
+    allowed = extensions or SUPPORTED_IMAGE_EXTENSIONS
     entries: list[str] = []
     for reference in references:
         value = reference.strip()
@@ -155,8 +177,8 @@ def resolve_media_entries(
                     str(candidate.resolve())
                     for candidate in path.glob(pattern)
                     if candidate.is_file()
-                    and candidate.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS
-                    and _enforce_media_root(candidate.resolve(), root, MEDIA_ROOT_ENV, "expanded image")
+                    and candidate.suffix.lower() in allowed
+                    and _enforce_media_root(candidate.resolve(), root, MEDIA_ROOT_ENV, "expanded file")
                     == candidate.resolve()
                 )
             )
@@ -167,6 +189,38 @@ def resolve_media_entries(
     if not entries:
         raise InputValidationError("No supported images found in the provided paths.")
     return entries
+
+
+def resolve_document_entries(
+    references: Sequence[str],
+    config: ServiceConfig,
+    *,
+    recursive: bool = False,
+) -> list[str]:
+    """Expand document/image references, including PDFs and Office files."""
+    return resolve_media_entries(
+        references,
+        config,
+        recursive=recursive,
+        extensions=SUPPORTED_DOCUMENT_EXTENSIONS,
+    )
+
+
+def resolve_local_document(reference: str, config: ServiceConfig) -> Path:
+    """Resolve one local document path and reject remote URLs.
+
+    LiteParse can parse bytes and local files; remote fetching is deliberately
+    left out of the service boundary.
+    """
+    value = reference.strip()
+    if urlsplit(value).scheme.lower() in _REMOTE_SCHEMES:
+        raise InputValidationError("Remote documents are not supported; upload or mount a local file.")
+    path = _local_media_path(value, config)
+    if not path.exists():
+        raise InputValidationError(f"Document path does not exist: {path}")
+    if not path.is_file():
+        raise InputValidationError(f"Document path is not a file: {path}")
+    return path
 
 
 def resolve_output_path(reference: str, config: ServiceConfig) -> Path:

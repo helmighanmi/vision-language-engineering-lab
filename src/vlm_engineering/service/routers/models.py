@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from ..catalog import embedding_model, generation_model, reranking_model
+from ..catalog import embedding_model, generation_model, ocr_model, reranking_model
 from ..config import ServiceConfig
 from ..schemas import ModelInfo, ModelsResponse
 
@@ -32,6 +32,9 @@ def build_model_catalog(config: ServiceConfig) -> list[ModelInfo]:
     reranking = reranking_model(config)
     if reranking is not None:
         models.append(ModelInfo(capability="reranking", model=reranking, provider=config.vlm_provider))
+    ocr = ocr_model(config)
+    if ocr is not None:
+        models.append(ModelInfo(capability="ocr", model=ocr, provider="liteparse"))
     return models
 
 

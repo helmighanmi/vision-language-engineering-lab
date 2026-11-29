@@ -253,23 +253,46 @@ class RerankResponse(BaseModel):
 # -- Ingest -----------------------------------------------------------------
 
 class IngestRequest(BaseModel):
-    """Request to ingest images into chunks."""
+    """Request to ingest images/documents into chunks."""
 
     model_config = ConfigDict(from_attributes=True)
 
-    images: list[str] = Field(..., min_length=1)
+    images: list[str] = Field(default_factory=list)
+    documents: list[str] = Field(default_factory=list)
     document_id: str = "ingested"
     source_file: str = "images"
     ocr: bool = False
+    ocr_backend: Optional[str] = None
     no_vlm: bool = False
 
-    @field_validator("images")
+    @field_validator("images", "documents")
     @classmethod
-    def _images_not_empty(cls, value: list[str]) -> list[str]:
+    def _entries_not_empty(cls, value: list[str]) -> list[str]:
         for item in value:
             if not item.strip():
-                raise ValueError("image paths must not be empty.")
+                raise ValueError("document/image paths must not be empty.")
         return value
+
+    @field_validator("ocr_backend")
+    @classmethod
+    def _valid_ocr_backend(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in ("none", "tesseract", "ocria-nano"):
+            raise ValueError("ocr_backend must be none, tesseract, or ocria-nano.")
+        return value
+
+    @model_validator(mode="after")
+    def _at_least_one_input(self) -> "IngestRequest":
+        if not self.images and not self.documents:
+            raise ValueError("Provide at least one entry in images or documents.")
+        return self
+
+    def resolved_ocr_backend(self, default: str = "none") -> str:
+        """Return the request backend, honouring the deprecated ``ocr`` flag."""
+        if self.ocr_backend is not None:
+            return self.ocr_backend
+        if self.ocr:
+            return "ocria-nano"
+        return default
 
 
 class IngestResultItem(BaseModel):
@@ -296,6 +319,101 @@ class IngestResponse(BaseModel):
     results: list[IngestResultItem]
     total_chunks: int
     total_errors: int
+
+
+# -- Parse ------------------------------------------------------------------
+
+class ParseRequest(BaseModel):
+    """Request to parse one document/image into Markdown, text or JSON."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    document: str
+    format: str = "markdown"
+    pages: Optional[str] = None
+    dpi: Optional[float] = None
+    extract_blocks: bool = False
+    extract_images: bool = True
+    ocr_backend: Optional[str] = None
+
+    @field_validator("document")
+    @classmethod
+    def _document_not_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("document must be a non-empty path.")
+        return value
+
+    @field_validator("format")
+    @classmethod
+    def _valid_format(cls, value: str) -> str:
+        if value not in ("markdown", "text", "json"):
+            raise ValueError("format must be markdown, text, or json.")
+        return value
+
+    @field_validator("ocr_backend")
+    @classmethod
+    def _valid_backend(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in ("tesseract", "ocria-nano"):
+            raise ValueError("ocr_backend must be tesseract or ocria-nano.")
+        return value
+
+
+class ParseImage(BaseModel):
+    """An embedded image extracted from a parsed document."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    path: str
+    page: int
+    bbox: Optional[list[float]] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    format: Optional[str] = None
+    duplicate_of: Optional[str] = None
+
+
+class ParseTextItem(BaseModel):
+    """One OCR text line with its page-space bounding box."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    bbox: Optional[list[float]] = None
+    confidence: Optional[float] = None
+
+
+class ParsePage(BaseModel):
+    """One parsed page."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    page: int
+    text: str
+    markdown: str
+    image_path: str = ""
+    width: float = 0.0
+    height: float = 0.0
+    text_items: list[ParseTextItem] = []
+    blocks: list[dict[str, Any]] = []
+    images: list[ParseImage] = []
+
+
+class ParseResponse(BaseModel):
+    """Response from parse."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    document: str
+    format: str
+    ocr_backend: str
+    dpi: float
+    total_pages: int
+    markdown: Optional[str] = None
+    text: Optional[str] = None
+    pages: list[ParsePage]
+    images: list[ParseImage] = []
+    output_dir: Optional[str] = None
 
 
 # -- Index ------------------------------------------------------------------

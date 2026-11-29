@@ -22,6 +22,7 @@ from .extraction import (
     create_nuextract3_extractor,
     load_extraction_template,
 )
+from .ingestion import LiteParseOCR
 from .qwen.model import QwenVLModel
 from .qwen.registry import (
     DEFAULT_QWEN_MODEL_SIZE,
@@ -38,6 +39,7 @@ __all__ = [
     "MultimodalRAGPipeline",
     "CLIPEncoder",
     "DEFAULT_QWEN_MODEL_SIZE",
+    "LiteParseOCR",
     "NativePageContent",
     "NUEXTRACT3_MODEL",
     "NuExtract3Extractor",
