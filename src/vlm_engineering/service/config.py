@@ -59,6 +59,13 @@ QDRANT_API_KEY_ENV = "VLM_SERVICE_QDRANT_API_KEY"
 QDRANT_HTTPS_ENV = "VLM_SERVICE_QDRANT_HTTPS"
 JOB_TTL_ENV = "VLM_SERVICE_JOB_TTL"
 MAX_JOBS_ENV = "VLM_SERVICE_MAX_JOBS"
+OCR_BACKEND_ENV = "VLM_SERVICE_OCR_BACKEND"
+OCR_MODEL_DIR_ENV = "VLM_SERVICE_OCR_MODEL_DIR"
+OCR_DPI_ENV = "VLM_SERVICE_OCR_DPI"
+OCR_POOL_SIZE_ENV = "VLM_SERVICE_OCR_POOL_SIZE"
+OCR_TIMEOUT_ENV = "VLM_SERVICE_OCR_TIMEOUT"
+OCR_MAX_PAGES_ENV = "VLM_SERVICE_OCR_MAX_PAGES"
+OCR_AUTO_PULL_ENV = "VLM_SERVICE_OCR_AUTO_PULL"
 
 DEFAULT_RATE_LIMIT = "120/minute"
 DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024
@@ -68,6 +75,8 @@ DEFAULT_JOB_TTL = 900.0
 DEFAULT_MAX_JOBS = 256
 SUPPORTED_PROVIDERS = ("qwen", "openai-compatible")
 SUPPORTED_STORES = ("memory", "sqlite-vec", "qdrant")
+SUPPORTED_OCR_BACKENDS = ("none", "tesseract", "ocria-nano")
+DEFAULT_OCR_MAX_PAGES = 1000
 
 _RATE_LIMIT_PERIODS = {
     "second": 1,
@@ -187,6 +196,13 @@ class ServiceConfig:
     qdrant_https: bool = False
     job_ttl: float = DEFAULT_JOB_TTL
     max_jobs: int = DEFAULT_MAX_JOBS
+    ocr_backend: str = "none"
+    ocr_model_dir: Path | None = None
+    ocr_dpi: float | None = None
+    ocr_pool_size: int = 0
+    ocr_timeout: float | None = None
+    ocr_max_pages: int = DEFAULT_OCR_MAX_PAGES
+    ocr_auto_pull: bool = False
 
     def __post_init__(self) -> None:
         if self.api_key is not None:
@@ -213,6 +229,7 @@ class ServiceConfig:
             raise InputValidationError(f"{JOB_TTL_ENV} must be a positive number.")
         if type(self.max_jobs) is not int or self.max_jobs <= 0:
             raise InputValidationError(f"{MAX_JOBS_ENV} must be a positive integer.")
+        self._validate_ocr_settings()
         if self.vlm_provider not in SUPPORTED_PROVIDERS:
             options = ", ".join(SUPPORTED_PROVIDERS)
             raise InputValidationError(f"{VLM_PROVIDER_ENV} must be one of: {options}.")
@@ -247,6 +264,31 @@ class ServiceConfig:
             raise InputValidationError(f"{QDRANT_API_KEY_ENV} must not be empty.")
         if type(self.qdrant_https) is not bool:
             raise InputValidationError(f"{QDRANT_HTTPS_ENV} must be a boolean.")
+
+    def _validate_ocr_settings(self) -> None:
+        if self.ocr_backend not in SUPPORTED_OCR_BACKENDS:
+            options = ", ".join(SUPPORTED_OCR_BACKENDS)
+            raise InputValidationError(f"{OCR_BACKEND_ENV} must be one of: {options}.")
+        if self.ocr_model_dir is not None and not isinstance(self.ocr_model_dir, Path):
+            raise InputValidationError(f"{OCR_MODEL_DIR_ENV} must be a Path when provided.")
+        if self.ocr_dpi is not None and (
+            isinstance(self.ocr_dpi, bool)
+            or not isinstance(self.ocr_dpi, (int, float))
+            or self.ocr_dpi <= 0
+        ):
+            raise InputValidationError(f"{OCR_DPI_ENV} must be a positive number.")
+        if type(self.ocr_pool_size) is not int or self.ocr_pool_size < 0:
+            raise InputValidationError(f"{OCR_POOL_SIZE_ENV} must be a non-negative integer.")
+        if self.ocr_timeout is not None and (
+            isinstance(self.ocr_timeout, bool)
+            or not isinstance(self.ocr_timeout, (int, float))
+            or self.ocr_timeout <= 0
+        ):
+            raise InputValidationError(f"{OCR_TIMEOUT_ENV} must be a positive number.")
+        if type(self.ocr_max_pages) is not int or self.ocr_max_pages <= 0:
+            raise InputValidationError(f"{OCR_MAX_PAGES_ENV} must be a positive integer.")
+        if type(self.ocr_auto_pull) is not bool:
+            raise InputValidationError(f"{OCR_AUTO_PULL_ENV} must be a boolean.")
 
     def _validate_model_selection(self) -> None:
         selected = [name for name, value in (
@@ -404,5 +446,29 @@ class ServiceConfig:
             ),
             max_jobs=_parse_int(
                 _read(source, MAX_JOBS_ENV) or str(DEFAULT_MAX_JOBS), MAX_JOBS_ENV
+            ),
+            ocr_backend=(_read(source, OCR_BACKEND_ENV) or "none").lower(),
+            ocr_model_dir=(
+                _parse_path(raw) if (raw := _read(source, OCR_MODEL_DIR_ENV)) else None
+            ),
+            ocr_dpi=(
+                _parse_float(raw, OCR_DPI_ENV)
+                if (raw := _read(source, OCR_DPI_ENV))
+                else None
+            ),
+            ocr_pool_size=_parse_int(
+                _read(source, OCR_POOL_SIZE_ENV) or "0", OCR_POOL_SIZE_ENV
+            ),
+            ocr_timeout=(
+                _parse_float(raw, OCR_TIMEOUT_ENV)
+                if (raw := _read(source, OCR_TIMEOUT_ENV))
+                else None
+            ),
+            ocr_max_pages=_parse_int(
+                _read(source, OCR_MAX_PAGES_ENV) or str(DEFAULT_OCR_MAX_PAGES),
+                OCR_MAX_PAGES_ENV,
+            ),
+            ocr_auto_pull=_parse_bool(
+                _read(source, OCR_AUTO_PULL_ENV) or "false", OCR_AUTO_PULL_ENV
             ),
         )

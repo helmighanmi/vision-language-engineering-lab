@@ -113,6 +113,7 @@ class ServiceRuntime:
         self._generator = generator
         self._embedder = embedder
         self._reranker = reranker
+        self._ocr: Any | None = None
         self._provided_stores = dict(stores or {})
         self._built_stores: dict[tuple[str, str | None, str | None], Any] = {}
         self._runtime_profile = runtime_profile
@@ -134,6 +135,11 @@ class ServiceRuntime:
     def reranker(self) -> Any:
         """Return the reranking provider, building it on first access."""
         return self._get_or_build("_reranker", self._build_reranker)
+
+    @property
+    def ocr(self) -> Any:
+        """Return the configured OCR/document parser, building it on first use."""
+        return self._get_or_build("_ocr", self._build_ocr)
 
     def _get_or_build(self, attribute: str, builder: Any) -> Any:
         with self._lock:
@@ -244,6 +250,54 @@ class ServiceRuntime:
             kwargs.setdefault("normalize_scores", profile.reranker.normalize_scores)
         return QwenRerankerProvider(**kwargs)
 
+    def _build_ocr(self) -> Any:
+        config = self.config
+        if config.ocr_backend == "none":
+            raise InputValidationError(
+                "OCR is disabled; configure VLM_SERVICE_OCR_BACKEND=ocria-nano or tesseract."
+            )
+        from ..ingestion.liteparse_backend import LiteParseOCR
+
+        adapter = LiteParseOCR(
+            backend=config.ocr_backend,
+            dpi=config.ocr_dpi,
+            pool_size=config.ocr_pool_size,
+            parse_timeout=config.ocr_timeout,
+            max_pages=config.ocr_max_pages,
+            model_dir=config.ocr_model_dir,
+            quiet=True,
+        )
+        if config.ocr_auto_pull and not adapter.models_installed():
+            adapter.ensure_models(accept_license=True)
+        return adapter
+
+    def build_ocr(self, **overrides: Any) -> Any:
+        """Build an OCR adapter, optionally with request-specific options.
+
+        The cached :attr:`ocr` adapter is returned when no overrides are given;
+        otherwise a short-lived adapter is constructed and the caller closes it.
+        """
+        if not overrides:
+            return self.ocr
+        config = self.config
+        if config.ocr_backend == "none" and "backend" not in overrides:
+            raise InputValidationError(
+                "OCR is disabled; configure VLM_SERVICE_OCR_BACKEND=ocria-nano or tesseract."
+            )
+        from ..ingestion.liteparse_backend import LiteParseOCR
+
+        options: dict[str, Any] = {
+            "backend": config.ocr_backend,
+            "dpi": config.ocr_dpi,
+            "pool_size": config.ocr_pool_size,
+            "parse_timeout": config.ocr_timeout,
+            "max_pages": config.ocr_max_pages,
+            "model_dir": config.ocr_model_dir,
+            "quiet": True,
+        }
+        options.update(overrides)
+        return LiteParseOCR(**options)
+
     def _retrieval_model_kwargs(self) -> dict[str, Any]:
         """Map the shared model selection onto embedder/reranker keyword names."""
         config = self.config
@@ -341,7 +395,7 @@ class ServiceRuntime:
     def unload(self) -> None:
         """Release providers and stores; safe to call more than once."""
         with self._lock:
-            for attribute in ("_generator", "_embedder", "_reranker"):
+            for attribute in ("_generator", "_embedder", "_reranker", "_ocr"):
                 provider = getattr(self, attribute)
                 if provider is None:
                     continue

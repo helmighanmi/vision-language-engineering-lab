@@ -77,6 +77,7 @@ def test_openapi_schema_lists_public_routes(client: TestClient) -> None:
         "/v1/embed",
         "/v1/rerank",
         "/v1/query",
+        "/v1/parse",
         "/v1/ingest",
         "/v1/index",
         "/v1/evaluate",

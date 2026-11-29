@@ -327,6 +327,21 @@ analysis = analyze_visual_document(
 print(analysis.to_dict())
 ```
 
+### Example 8 — Document OCR with LiteParse / OCRia-nano
+
+```python
+from vlm_engineering.ingestion import LiteParseOCR
+
+parser = LiteParseOCR(backend="ocria-nano", extract_images=True)
+pages = parser.parse_document("data/some.pdf")
+
+# Access per-page Markdown, extracted images, and layout blocks.
+for page in pages:
+    print(f"Page {page.page}: {page.markdown[:80]}…")
+    for img in page.images:
+        print(f"  Extracted image: {img.name} (page {img.page})")
+```
+
 The structured result can contain page type, title, summary, entities, relations, important text, and uncertainties.
 
 ### Example 8 — Text-only visual RAG
@@ -611,6 +626,12 @@ Qwen multimodal retrieval:
 
 ```bash
 python -m pip install -e ".[qwen-retrieval]"
+```
+
+Document OCR (LiteParse / OCRia-nano):
+
+```bash
+python -m pip install -e ".[ocr]"
 ```
 
 Runtime YAML profiles:

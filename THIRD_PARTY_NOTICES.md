@@ -15,3 +15,5 @@ Model weights are not distributed by this repository. Users download models from
 Datasets, images, documents, and other user-provided assets are not covered by the repository's Apache-2.0 license unless explicitly stated otherwise. Users are responsible for ensuring that they have the necessary rights to process, store, redistribute, or publish those materials.
 
 Third-party Python dependencies are installed separately through the package dependency definitions in `pyproject.toml` and retain their own licenses.
+
+The OCRia-nano-1 model weights, when downloaded via ``vlm-lab ocr pull --accept-license``, are licensed under a RAIL-M-based non-commercial license. Review the model license terms before using the ``[ocr]`` extra or the ``ocria-nano`` backend. Redistribution of the downloaded model weights is prohibited.

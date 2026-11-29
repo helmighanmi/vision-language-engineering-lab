@@ -33,6 +33,9 @@ keywords = [
   "multimodal-rag",
   "visual-rag",
   "document-ai",
+  "document-parsing",
+  "ocr",
+  "liteparse",
   "image-retrieval",
 ]
 
@@ -123,6 +126,13 @@ ingest = [
   "pdf2image>=1.17,<2",
 ]
 
+# CPU document OCR and layout parsing via LiteParse (OCRia-nano backend).
+# The OCRia-nano-1 weights are licensed separately and are never bundled or
+# downloaded implicitly; run `vlm-lab ocr pull --accept-license` once.
+ocr = [
+  "liteparse>=2.21,<3",
+]
+
 # OpenAI-compatible HTTP providers (vLLM, LM Studio, Ollama, etc.).
 openai-compatible = [
   "httpx>=0.28,<1",
@@ -165,6 +175,7 @@ all = [
   "httpx>=0.28,<1",
   "pydantic>=2.10,<3",
   "qwen-vl-utils>=0.0.14,<1",
+  "liteparse>=2.21,<3",
   "sentence-transformers[image]>=5.4,<7",
   "torch>=2.8,<3",
   "torchvision>=0.23,<1",

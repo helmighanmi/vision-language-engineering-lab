@@ -4,21 +4,37 @@
 # Past Role: Researcher in Applied Mathematics
 # Research Profile: https://www.researchgate.net/profile/Ghanmi-Helmi
 
-"""Document ingestion: PDF rendering, native text extraction, pluggable OCR."""
+"""Document ingestion: page parsing, native text extraction and pluggable OCR."""
 
-from .ocr import NullOCR, OCRAdapter
-from .pipeline import IngestionPipeline, IngestionResult
+from .liteparse_backend import LiteParseOCR, list_models, pull_models, remove_models
+from .ocr import (
+    DocumentParser,
+    NullOCR,
+    OCRAdapter,
+    OCRTextItem,
+    ParsedImage,
+    ParsedPage,
+)
+from .pipeline import (
+    SUPPORTED_DOCUMENT_EXTENSIONS,
+    SUPPORTED_IMAGE_EXTENSIONS,
+    IngestionPipeline,
+    IngestionResult,
+)
 
 __all__ = [
+    "DocumentParser",
     "IngestionPipeline",
     "IngestionResult",
-    "OCRAdapter",
+    "LiteParseOCR",
     "NullOCR",
+    "OCRAdapter",
+    "OCRTextItem",
+    "ParsedImage",
+    "ParsedPage",
+    "SUPPORTED_DOCUMENT_EXTENSIONS",
+    "SUPPORTED_IMAGE_EXTENSIONS",
+    "list_models",
+    "pull_models",
+    "remove_models",
 ]
-
-try:  # pragma: no cover - optional dependency
-    from .pdf import PDFAdapter
-
-    __all__.append("PDFAdapter")
-except ImportError:  # pragma: no cover - optional dependency
-    PDFAdapter = None  # type: ignore[assignment]

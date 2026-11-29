@@ -143,6 +143,108 @@ def cmd_models(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ocr(args: argparse.Namespace) -> int:
+    """Manage the optional LiteParse / OCRia-nano OCR models."""
+    from .ingestion.liteparse_backend import (
+        LiteParseOCR,
+        list_models,
+        pull_models,
+        remove_models,
+    )
+
+    if args.ocr_command == "status":
+        available = LiteParseOCR.is_available()
+        installed: list[str] = []
+        if available:
+            try:
+                installed = list_models()
+            except VLMEngineeringError:
+                installed = []
+        adapter = LiteParseOCR(backend=args.backend, quiet=True)
+        print(
+            json.dumps(
+                {
+                    "backend": args.backend,
+                    "liteparse_available": available,
+                    "models_installed": adapter.models_installed(),
+                    "installed_models": installed,
+                },
+                indent=2,
+            )
+        )
+        if not available:
+            print(
+                'Install the extra with: pip install "vision-language-engineering-lab[ocr]"',
+                file=sys.stderr,
+            )
+        return 0
+
+    if args.ocr_command == "pull":
+        path = pull_models(
+            args.backend,
+            accept_license=args.accept_license,
+            from_dir=args.from_dir,
+            quiet=args.quiet,
+        )
+        print(path if path is not None else f"{args.backend} needs no download")
+        return 0
+
+    if args.ocr_command == "rm":
+        removed = remove_models(args.backend)
+        print(removed if removed is not None else f"{args.backend} has no removable models")
+        return 0
+
+    raise InputValidationError(f"Unknown ocr command: {args.ocr_command}")
+
+
+def cmd_parse(args: argparse.Namespace) -> int:
+    """Parse one document/image to Markdown, text or structured JSON."""
+    from .ingestion.liteparse_backend import LiteParseOCR
+
+    backend = args.ocr_backend or "ocria-nano"
+    image_output_dir = args.image_output_dir
+    if args.extract_images and image_output_dir is None:
+        base = args.output.parent if args.output else Path("output")
+        stem = args.output.stem if args.output else "ocr"
+        image_output_dir = base / f"{stem}-assets"
+
+    parser = LiteParseOCR(
+        backend=backend,
+        output_format=args.format,
+        dpi=args.dpi,
+        extract_blocks=args.extract_blocks,
+        extract_images=args.extract_images,
+        image_mode=args.image_mode,
+        image_output_dir=image_output_dir,
+        page_image_dir=args.page_image_dir,
+        max_pages=args.max_pages,
+        target_pages=args.pages,
+        pool_size=args.pool_size,
+        parse_timeout=args.timeout,
+        ocr_language=args.ocr_language,
+        quiet=args.quiet,
+    )
+    try:
+        pages = parser.parse_document(args.document, page_image_dir=args.page_image_dir)
+    finally:
+        parser.close()
+
+    if args.format == "markdown":
+        output = "\n\n".join(page.markdown or page.text for page in pages)
+    elif args.format == "text":
+        output = "\n\n".join(page.text for page in pages)
+    else:
+        output = json.dumps([asdict(page) for page in pages], indent=2, ensure_ascii=False)
+
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output + "\n", encoding="utf-8")
+        print(args.output)
+    else:
+        print(output)
+    return 0
+
+
 def add_model_args(parser: argparse.ArgumentParser) -> None:
     """Add mutually exclusive Qwen model-selection arguments."""
     group = parser.add_mutually_exclusive_group()
@@ -171,6 +273,14 @@ def add_model_args(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=("Opt in to executing custom model repository code. Not required for current Qwen3-VL models."),
     )
+
+
+def _ocr_backend(args: argparse.Namespace) -> str:
+    """Resolve ``--ocr-backend`` with the deprecated ``--ocr`` alias."""
+    backend = getattr(args, "ocr_backend", None) or "none"
+    if backend == "none" and getattr(args, "ocr", False):
+        return "ocria-nano"
+    return backend
 
 
 def _retrieval_options(args: argparse.Namespace) -> dict:
@@ -302,6 +412,90 @@ def build_parser() -> argparse.ArgumentParser:
         help="List supported Qwen3-VL model-size presets.",
     )
     models.set_defaults(func=cmd_models)
+
+    ocr = sub.add_parser(
+        "ocr",
+        help="Manage LiteParse OCR models (OCRia-nano / Tesseract).",
+    )
+    ocr_sub = ocr.add_subparsers(dest="ocr_command", required=True)
+    ocr_common = argparse.ArgumentParser(add_help=False)
+    ocr_common.add_argument(
+        "--backend",
+        choices=("ocria-nano", "tesseract"),
+        default="ocria-nano",
+        help="OCR backend; defaults to ocria-nano.",
+    )
+    ocr_pull = ocr_sub.add_parser(
+        "pull",
+        parents=[ocr_common],
+        help="Download OCRia-nano weights (requires --accept-license).",
+    )
+    ocr_pull.add_argument(
+        "--accept-license",
+        action="store_true",
+        help="Accept the OCRia-nano-1 model license before downloading.",
+    )
+    ocr_pull.add_argument(
+        "--from-dir",
+        help="Install the model package from a local directory (offline).",
+    )
+    ocr_pull.add_argument("--quiet", action="store_true", help="Suppress download progress.")
+    ocr_pull.set_defaults(func=cmd_ocr)
+    ocr_status = ocr_sub.add_parser(
+        "status",
+        parents=[ocr_common],
+        help="Report whether LiteParse and the models are available.",
+    )
+    ocr_status.set_defaults(func=cmd_ocr)
+    ocr_rm = ocr_sub.add_parser(
+        "rm",
+        parents=[ocr_common],
+        help="Remove installed OCRia-nano weights.",
+    )
+    ocr_rm.set_defaults(func=cmd_ocr)
+
+    parse = sub.add_parser(
+        "parse",
+        help="Parse a PDF/image/document to Markdown, text or JSON (requires [ocr]).",
+    )
+    parse.add_argument("document", help="PDF, image or Office document.")
+    parse.add_argument(
+        "--format",
+        choices=("markdown", "text", "json"),
+        default="markdown",
+        help="Output format; defaults to markdown.",
+    )
+    parse.add_argument("--ocr-backend", choices=("ocria-nano", "tesseract"), default="ocria-nano")
+    parse.add_argument("--dpi", type=float, help="Page rendering DPI.")
+    parse.add_argument("--pages", help='Page selection, e.g. "1-5,10".')
+    parse.add_argument("--max-pages", type=int, default=1000)
+    parse.add_argument("--extract-blocks", action="store_true", help="Include layout/table blocks.")
+    parse.add_argument(
+        "--extract-images",
+        action="store_true",
+        default=True,
+        help="Extract embedded images (default).",
+    )
+    parse.add_argument(
+        "--no-extract-images",
+        dest="extract_images",
+        action="store_false",
+        help="Do not extract embedded images.",
+    )
+    parse.add_argument(
+        "--image-mode",
+        choices=("placeholder", "off", "embed"),
+        default="placeholder",
+        help="Markdown image reference mode.",
+    )
+    parse.add_argument("--image-output-dir", type=Path, help="Directory for extracted images.")
+    parse.add_argument("--page-image-dir", type=Path, help="Directory for page PNG renders.")
+    parse.add_argument("--pool-size", type=int, default=0, help="Worker-process pool size.")
+    parse.add_argument("--timeout", type=float, help="Hard per-parse timeout in seconds.")
+    parse.add_argument("--ocr-language", help="Tesseract language code (ignored by OCRia-nano).")
+    parse.add_argument("--quiet", action="store_true", help="Suppress parser progress output.")
+    parse.add_argument("--output", type=Path, help="Write the result to this file.")
+    parse.set_defaults(func=cmd_parse)
 
     describe = sub.add_parser(
         "describe",
@@ -439,13 +633,54 @@ def build_parser() -> argparse.ArgumentParser:
 
     ingest = sub.add_parser(
         "ingest",
-        help="Ingest images into VisualChunk objects (JSONL output).",
+        help="Ingest images/documents into VisualChunk objects (JSONL output).",
     )
-    ingest.add_argument("images", nargs="+", help="Image files or a directory of images.")
+    ingest.add_argument(
+        "images",
+        nargs="+",
+        help="Image/PDF/Office files or directories to ingest.",
+    )
     ingest.add_argument("--document-id", default="ingested")
     ingest.add_argument("--source-file", default="images")
     ingest.add_argument("--output", type=Path, default=Path("output/chunks.jsonl"))
-    ingest.add_argument("--ocr", action="store_true", help="Run OCR on each image.")
+    ingest.add_argument(
+        "--ocr",
+        action="store_true",
+        help="Deprecated alias for --ocr-backend ocria-nano.",
+    )
+    ingest.add_argument(
+        "--ocr-backend",
+        choices=("none", "tesseract", "ocria-nano"),
+        default="none",
+        help="OCR/document parser backend; defaults to none.",
+    )
+    ingest.add_argument("--ocr-dpi", type=float, help="Page rendering DPI for OCR.")
+    ingest.add_argument("--ocr-pool-size", type=int, default=0, help="OCR worker-process pool size.")
+    ingest.add_argument("--ocr-timeout", type=float, help="Hard per-document OCR timeout.")
+    ingest.add_argument("--ocr-max-pages", type=int, default=1000, help="Maximum pages per document.")
+    ingest.add_argument(
+        "--ocr-image-mode",
+        choices=("placeholder", "off", "embed"),
+        default="placeholder",
+        help="Markdown image reference mode.",
+    )
+    ingest.add_argument(
+        "--extract-images",
+        action="store_true",
+        default=True,
+        help="Extract embedded images from documents (default).",
+    )
+    ingest.add_argument(
+        "--no-extract-images",
+        dest="extract_images",
+        action="store_false",
+        help="Do not extract embedded images.",
+    )
+    ingest.add_argument(
+        "--page-image-dir",
+        type=Path,
+        help="Directory for page PNG renders; defaults to <output>/pages.",
+    )
     ingest.add_argument("--no-vlm", action="store_true", help="Skip VLM analysis (native text only).")
     add_model_args(ingest)
     ingest.set_defaults(func=cmd_ingest)
@@ -513,50 +748,55 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
-    """Ingest images into VisualChunk JSONL."""
+    """Ingest images/documents into VisualChunk JSONL."""
     if IngestionPipeline is None:
         raise ImportError(
             "ingest requires the [ingest] extra: pip install -e '.[ingest]'"
         )
-    if args.ocr:
-        raise InputValidationError(
-            "OCR ingestion is not yet implemented; omit --ocr or pre-process images externally."
+    backend = _ocr_backend(args)
+    if backend != "none":
+        from .ingestion.liteparse_backend import LiteParseOCR
+
+        ocr = LiteParseOCR(
+            backend=backend,
+            dpi=args.ocr_dpi,
+            extract_images=args.extract_images,
+            image_mode=args.ocr_image_mode,
+            page_image_dir=args.page_image_dir,
+            pool_size=args.ocr_pool_size,
+            parse_timeout=args.ocr_timeout,
+            max_pages=args.ocr_max_pages,
+            quiet=True,
         )
-    model = _build_qwen(args)
-    image_paths = []
-    for entry in args.images:
-        path = Path(entry)
-        if path.is_dir():
-            image_paths.extend(
-                sorted(
-                    p
-                    for p in path.iterdir()
-                    if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}
-                )
-            )
-        else:
-            image_paths.append(path)
-
-    if args.no_vlm:
-        class NullGenerator:
-            def generate(
-                self, _images: Sequence[str | Path], _prompt: str, *, max_new_tokens: int = 512
-            ) -> str:
-                return (
-                    '{"page_type":"mixed","title":"","summary":"","entities":[],'
-                    '"relations":[],"important_text":[],"uncertainties":[]}'
-                )
-
-        generator: Any = NullGenerator()
     else:
-        generator = model
+        ocr = None
+
+    generator = None if args.no_vlm else _build_qwen(args)
+    entries = _expand_ingest_entries(args.images, include_documents=backend != "none")
+    if backend == "none" and any(
+        Path(entry).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}
+        for entry in entries
+    ):
+        raise InputValidationError(
+            "PDF/Office ingestion requires --ocr-backend ocria-nano (or tesseract)."
+        )
+
+    page_image_dir = args.page_image_dir
+    if page_image_dir is None and backend != "none":
+        page_image_dir = args.output.parent / "pages"
 
     pipeline = IngestionPipeline(
         generator,
+        ocr=ocr,
         document_id=args.document_id,
         source_file=args.source_file,
+        page_image_dir=page_image_dir,
+        ocr_backend=backend,
     )
-    results = pipeline.ingest_images(image_paths)
+    try:
+        results = pipeline.ingest_paths(entries)
+    finally:
+        pipeline.close()
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as handle:
@@ -568,6 +808,34 @@ def cmd_ingest(args: argparse.Namespace) -> int:
 
     print(args.output)
     return 0
+
+
+def _expand_ingest_entries(
+    entries: Sequence[str],
+    *,
+    include_documents: bool,
+) -> list[Path]:
+    """Expand directories using the image or document extension set."""
+    from .ingestion.pipeline import (
+        SUPPORTED_DOCUMENT_EXTENSIONS,
+        SUPPORTED_IMAGE_EXTENSIONS,
+    )
+
+    allowed = SUPPORTED_DOCUMENT_EXTENSIONS if include_documents else SUPPORTED_IMAGE_EXTENSIONS
+    paths: list[Path] = []
+    for entry in entries:
+        path = Path(entry)
+        if path.is_dir():
+            paths.extend(
+                sorted(
+                    candidate
+                    for candidate in path.iterdir()
+                    if candidate.is_file() and candidate.suffix.lower() in allowed
+                )
+            )
+        else:
+            paths.append(path)
+    return paths
 
 
 def cmd_index(args: argparse.Namespace) -> int:

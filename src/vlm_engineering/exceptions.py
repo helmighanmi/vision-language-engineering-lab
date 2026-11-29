@@ -23,5 +23,13 @@ class StructuredOutputError(VLMEngineeringError):
     """Raised when model output cannot be validated as structured data."""
 
 
+class OCRError(VLMEngineeringError):
+    """Raised when document OCR/parsing fails."""
+
+
+class OCRTimeoutError(OCRError):
+    """Raised when a document parse exceeds its configured deadline."""
+
+
 class InputValidationError(ValueError, VLMEngineeringError):
     """Invalid user input/configuration, safe to report concisely at the CLI."""

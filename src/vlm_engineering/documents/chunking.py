@@ -78,6 +78,7 @@ class VisualChunkBuilder:
         visual: VisualAnalysis,
         *,
         parent_context: str = "",
+        extra_metadata: dict | None = None,
     ) -> VisualChunk:
         """Build a traceable chunk.
 
@@ -119,5 +120,6 @@ class VisualChunkBuilder:
             metadata={
                 "has_visual_evidence": bool(native.image_ref),
                 "content_hash": content_hash,
+                **dict(extra_metadata or {}),
             },
         )
