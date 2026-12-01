@@ -730,6 +730,41 @@ def test_index_defaults_to_configured_store_and_store_path(tmp_path: Path) -> No
     }
 
 
+def test_ingest_rejects_empty_document_id(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    response = harness.client.post(
+        "/v1/ingest", json={"document_id": "", "images": [str(harness.image)]}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_ingest_rejects_empty_source_file(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    response = harness.client.post(
+        "/v1/ingest", json={"source_file": "", "images": [str(harness.image)]}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_index_rejects_duplicate_chunk_ids(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    response = harness.client.post(
+        "/v1/index",
+        json={
+            "chunks": [
+                {"chunk_id": "c1", "text": "alpha"},
+                {"chunk_id": "c1", "text": "beta"},
+            ],
+            "store": "memory",
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"] == "invalid_request"
+    assert "unique" in response.json()["detail"].lower()
+
+
 def test_index_rejects_output_outside_the_root(tmp_path: Path) -> None:
     harness = _Harness(tmp_path)
     response = harness.client.post(

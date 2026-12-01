@@ -219,9 +219,16 @@ class RerankRequest(BaseModel):
     model_size: Optional[str] = Field(default=None, description="Reranker preset: 2b or 8b.")
     model_id: Optional[str] = None
     model_path: Optional[str] = None
-    top_k: Optional[int] = Field(default=None, gt=0)
+    top_k: Optional[int] = Field(default=None, gt=0, le=100)
     normalize_scores: bool = False
     prompt: Optional[str] = None
+
+    @field_validator("documents")
+    @classmethod
+    def _documents_not_too_many(cls, value: list[dict[str, str]]) -> list[dict[str, str]]:
+        if len(value) > 1000:
+            raise ValueError("documents must contain at most 1000 entries.")
+        return value
 
     @field_validator("query")
     @classmethod
@@ -458,8 +465,8 @@ class QueryRequest(BaseModel):
 
     question: str
     query_image: Optional[str] = None
-    top_k: Optional[int] = Field(default=None, gt=0)
-    candidate_k: Optional[int] = Field(default=None, gt=0)
+    top_k: Optional[int] = Field(default=None, gt=0, le=100)
+    candidate_k: Optional[int] = Field(default=None, gt=0, le=1000)
     max_new_tokens: Optional[int] = Field(default=None, gt=0, le=4096)
 
     @field_validator("question")

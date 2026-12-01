@@ -135,6 +135,13 @@ def index(
     output = resolve_output_path(effective_output, config)
     inputs = _chunk_inputs(payload.chunks, config)
     store, store_kind = _store_for(payload, request, output)
+    explicit_ids: list[str] = []
+    for chunk in payload.chunks:
+        chunk_id = chunk.get("chunk_id")
+        if isinstance(chunk_id, str) and chunk_id.strip():
+            explicit_ids.append(chunk_id)
+    if len(set(explicit_ids)) != len(explicit_ids):
+        raise InputValidationError("chunk_id values must be unique within one indexing batch.")
     ids = [str(chunk.get("chunk_id") or uuid.uuid4()) for position, chunk in enumerate(payload.chunks)]
     job = registry.create("index")
     background.add_task(

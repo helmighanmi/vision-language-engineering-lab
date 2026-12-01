@@ -225,6 +225,24 @@ def test_query_request_rejects_bad_top_k(value: int) -> None:
         QueryRequest(question="q", top_k=value)
 
 
+def test_query_request_rejects_top_k_above_limit() -> None:
+    with pytest.raises(ValidationError):
+        QueryRequest(question="q", top_k=101)
+
+
+def test_query_request_rejects_candidate_k_above_limit() -> None:
+    with pytest.raises(ValidationError):
+        QueryRequest(question="q", candidate_k=1001)
+
+
+def test_rerank_request_rejects_too_many_documents() -> None:
+    with pytest.raises(ValidationError):
+        RerankRequest(
+            query="q",
+            documents=[{"text": f"d{i}"} for i in range(1001)],
+        )
+
+
 def test_query_request_rejects_bad_max_new_tokens() -> None:
     with pytest.raises(ValidationError):
         QueryRequest(question="q", max_new_tokens=4097)
