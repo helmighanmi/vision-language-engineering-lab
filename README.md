@@ -67,11 +67,20 @@ Qwen multimodal embedding and reranking:
 python -m pip install "vision-language-engineering-lab[qwen-retrieval]"
 ```
 
+Streamlit lab UI:
+
+```bash
+python -m pip install "vision-language-engineering-lab[ui]"
+```
+
 All runtime features:
 
 ```bash
 python -m pip install "vision-language-engineering-lab[all]"
 ```
+
+`[all]` does not include the Streamlit UI or its pandas dependency; add `[ui]`
+explicitly.
 
 ### Install from the repository
 
@@ -690,6 +699,9 @@ visual RAG, and retrieval evaluation.
 python -m pip install -e ".[ui]"
 streamlit run src/vlm_engineering/ui/app.py
 ```
+
+See [`docs/streamlit-lab.md`](docs/streamlit-lab.md) for the full guide:
+backend modes, feature extras, page reference, media root, and troubleshooting.
 
 The UI supports two backends, selected in the sidebar:
 
