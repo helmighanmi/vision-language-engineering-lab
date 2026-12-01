@@ -65,27 +65,33 @@ def _chunk_inputs(chunks: list[dict[str, Any]], config: Any) -> list[dict[str, s
     return inputs
 
 
-def _store_for(payload: IndexRequest, request: Request, output: Path) -> Any:
+def _store_for(
+    payload: IndexRequest, request: Request, output: Path
+) -> tuple[Any, str]:
     """Construct (or reuse) the store named by the request.
 
     When the request omits ``store``, fall back to ``VLM_SERVICE_STORE`` so
-    indexing and querying hit the same store by default.
+    indexing and querying hit the same store by default. Returns the store and
+    the store kind actually used.
     """
     runtime = service_runtime(request)
     config = service_config(request)
     store_kind = payload.store if "store" in payload.model_fields_set else config.store
     if store_kind == "sqlite-vec":
-        return runtime.store("sqlite-vec", path=output)
+        return runtime.store("sqlite-vec", path=output), store_kind
     if store_kind == "qdrant":
-        return runtime.store(
-            "qdrant",
-            host=config.qdrant_host,
-            port=config.qdrant_port,
-            collection=config.qdrant_collection,
-            api_key=config.qdrant_api_key,
-            https=config.qdrant_https,
+        return (
+            runtime.store(
+                "qdrant",
+                host=config.qdrant_host,
+                port=config.qdrant_port,
+                collection=config.qdrant_collection,
+                api_key=config.qdrant_api_key,
+                https=config.qdrant_https,
+            ),
+            store_kind,
         )
-    return runtime.store("memory")
+    return runtime.store("memory"), store_kind
 
 
 def _run_index(
@@ -95,6 +101,8 @@ def _run_index(
     inputs: list[dict[str, str]],
     ids: list[str],
     output: Path,
+    store_kind: str,
+    effective_output: str,
 ) -> dict[str, Any]:
     """Embed and persist chunks inside the background task."""
     with runtime.limiter.slot("index"):
@@ -103,7 +111,7 @@ def _run_index(
             raise InputValidationError("Embedding provider returned an unexpected shape.")
         store.add(embeddings, payload.chunks, ids=ids)
         store.persist(output)
-    response = IndexResponse(indexed=len(inputs), store=payload.store, output=payload.output)
+    response = IndexResponse(indexed=len(inputs), store=store_kind, output=effective_output)
     return response.model_dump()
 
 
@@ -118,14 +126,27 @@ def index(
     runtime = service_runtime(request)
     registry = job_registry(request)
     _reject_embed_overrides(payload, config.model_size)
-    output = resolve_output_path(payload.output, config)
+    # When the client omits output, index into the same path the query route
+    # reads from (VLM_SERVICE_STORE_PATH, default "index") so index and query
+    # hit the same sqlite-vec file instead of diverging silos.
+    effective_output = (
+        payload.output if "output" in payload.model_fields_set else config.store_path
+    )
+    output = resolve_output_path(effective_output, config)
     inputs = _chunk_inputs(payload.chunks, config)
-    store = _store_for(payload, request, output)
-    ids = [str(chunk.get("chunk_id") or uuid.uuid4()) for position, chunk in enumerate(payload.chunks)]
+    store, store_kind = _store_for(payload, request, output)
+    explicit_ids: list[str] = []
+    for chunk in payload.chunks:
+        chunk_id = chunk.get("chunk_id")
+        if isinstance(chunk_id, str) and chunk_id.strip():
+            explicit_ids.append(chunk_id)
+    if len(set(explicit_ids)) != len(explicit_ids):
+        raise InputValidationError("chunk_id values must be unique within one indexing batch.")
+    ids = [str(chunk.get("chunk_id") or uuid.uuid4()) for chunk in payload.chunks]
     job = registry.create("index")
     background.add_task(
         registry.run,
         job.job_id,
-        partial(_run_index, payload, store, runtime, inputs, ids, output),
+        partial(_run_index, payload, store, runtime, inputs, ids, output, store_kind, effective_output),
     )
     return JobResponse(job_id=job.job_id)

@@ -844,11 +844,10 @@ def cmd_index(args: argparse.Namespace) -> int:
         raise ImportError(
             "index requires vector store support: pip install -e '.[stores]'"
         )
-    embedder = QwenVLEmbedder(
-        **_retrieval_options(args),
-        model_path=args.embed_model_path,
-        model_size=args.embed_model_size,
-    )
+    options = _retrieval_options(args)
+    options["model_path"] = args.embed_model_path
+    options["model_size"] = args.embed_model_size
+    embedder = QwenVLEmbedder(**options)
 
     store: Any = MemoryVectorStore()
     chunks: list[Any] = []
@@ -857,9 +856,7 @@ def cmd_index(args: argparse.Namespace) -> int:
             line = line.strip()
             if not line:
                 continue
-            import json as _json
-
-            data = _json.loads(line)
+            data = json.loads(line)
             chunks.append(data)
 
     # Embed chunks using their fused text.
@@ -950,6 +947,8 @@ def main(argv: list[str] | None = None) -> int:
             return int(args.func(args))
     except (
         VLMEngineeringError,
+        TypeError,
+        ImportError,
         json.JSONDecodeError,
         FileNotFoundError,
         PermissionError,

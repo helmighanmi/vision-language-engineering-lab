@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -80,6 +81,7 @@ def _select_evidence_images(
     """
     selected: list[str] = []
     seen: set[str] = set()
+    root = config.media_root
     for result in results:
         item = result.item
         image_ref = item.get("image_ref") if isinstance(item, dict) else None
@@ -90,6 +92,11 @@ def _select_evidence_images(
         except (FileNotFoundError, InputValidationError):
             # Skip evidence images that no longer exist or escape the media root.
             continue
+        if root is not None:
+            try:
+                Path(resolved).resolve().relative_to(root.resolve())
+            except ValueError:
+                continue
         if resolved in seen:
             continue
         if len(selected) >= budget:
@@ -184,7 +191,7 @@ def query(payload: QueryRequest, request: Request) -> QueryResponse:
         answer=answer,
         chunks=[
             {"item": result.item, "score": float(result.score), "rank": int(result.rank)}
-            for result in results
+            for result in scored_results
         ],
         model=model,
     )

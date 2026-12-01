@@ -300,6 +300,40 @@ class _FakeStore:
         return self.results[:top_k]
 
 
+class _FakeSqliteStore:
+    """Stand-in for SqliteVecVectorStore that records the path it was given."""
+
+    def __init__(self, path: str | Path | None = None, **options: Any) -> None:
+        self.path = path
+        self.options = options
+        self.added: Any = None
+        self.persisted: Any = None
+
+    def add(
+        self,
+        embeddings: np.ndarray,
+        items: list[object],
+        *,
+        ids: list[str] | None = None,
+    ) -> None:
+        self.added = (embeddings, items, ids)
+
+    def persist(self, path: str | Path) -> None:
+        self.persisted = path
+
+    def count(self) -> int:
+        return 0
+
+    def search(
+        self,
+        query_embedding: np.ndarray,
+        *,
+        top_k: int = 5,
+        filter: dict[str, object] | None = None,
+    ) -> list[SearchResult]:
+        return []
+
+
 class _FakeAnalysisGenerator:
     """Returns a valid structured analysis for pipeline ingestion."""
 
@@ -513,12 +547,24 @@ def test_rerank_requires_documents(tmp_path: Path) -> None:
 
 
 def test_query_retrieves_reranks_and_answers(tmp_path: Path) -> None:
-    harness = _Harness(tmp_path)
+    harness = _Harness(
+        tmp_path,
+        results=[
+            SearchResult({"chunk_id": "c1", "text": "evidence one", "page": 1}, 0.9, 1),
+            SearchResult({"chunk_id": "c2", "text": "evidence two", "page": 2}, 0.8, 2),
+        ],
+    )
     response = harness.client.post("/v1/query", json={"question": "What is shown?", "top_k": 2})
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["answer"] == "generated answer"
     assert len(body["chunks"]) == 2
+    # The response returns the stored chunk payloads (with chunk_id/page),
+    # not the canonical reranker inputs, so metadata survives reranking.
+    assert body["chunks"][0]["item"]["chunk_id"] == "c1"
+    assert body["chunks"][0]["item"]["page"] == 1
+    assert body["chunks"][1]["item"]["chunk_id"] == "c2"
+    assert body["chunks"][1]["item"]["page"] == 2
     assert harness.store.searches[0]["top_k"] == 12
     assert "SOURCE 1: evidence one" in str(harness.generator.text_calls[0]["prompt"])
 
@@ -645,6 +691,78 @@ def test_index_job_persists_into_the_output_root(tmp_path: Path) -> None:
     }
     assert harness.store.added[0]["ids"] == ["c1", "c2"]
     assert harness.store.persisted[0] == (harness.output / "index" / "main").resolve()
+
+
+def test_index_defaults_to_configured_store_and_store_path(tmp_path: Path) -> None:
+    media = tmp_path / "media"
+    media.mkdir()
+    output = tmp_path / "output"
+    output.mkdir()
+    config = ServiceConfig(
+        media_root=media,
+        output_root=output,
+        store="sqlite-vec",
+        store_path="custom-index",
+    )
+    fake_store = _FakeSqliteStore()
+    runtime = ServiceRuntime(
+        config,
+        generator=_FakeGenerator(),
+        embedder=_FakeEmbedder(),
+        reranker=_FakeReranker(),
+        stores={"sqlite-vec": fake_store},
+    )
+    app = create_app(config)
+    app.state.runtime = runtime
+    client = TestClient(app)
+
+    # Neither store nor output is provided: both should fall back to the
+    # configured values so index and query hit the same sqlite-vec file.
+    response = client.post("/v1/index", json={"chunks": [{"chunk_id": "c1", "text": "alpha"}]})
+    assert response.status_code == 202, response.text
+    status = _wait_for_job(client, response.json()["job_id"])
+    assert status["status"] == "completed"
+    assert str(fake_store.persisted).endswith("custom-index"), fake_store.persisted
+    assert status["result"] == {
+        "indexed": 1,
+        "store": "sqlite-vec",
+        "output": "custom-index",
+    }
+
+
+def test_ingest_rejects_empty_document_id(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    response = harness.client.post(
+        "/v1/ingest", json={"document_id": "", "images": [str(harness.image)]}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_ingest_rejects_empty_source_file(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    response = harness.client.post(
+        "/v1/ingest", json={"source_file": "", "images": [str(harness.image)]}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_index_rejects_duplicate_chunk_ids(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    response = harness.client.post(
+        "/v1/index",
+        json={
+            "chunks": [
+                {"chunk_id": "c1", "text": "alpha"},
+                {"chunk_id": "c1", "text": "beta"},
+            ],
+            "store": "memory",
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"] == "invalid_request"
+    assert "unique" in response.json()["detail"].lower()
 
 
 def test_index_rejects_output_outside_the_root(tmp_path: Path) -> None:

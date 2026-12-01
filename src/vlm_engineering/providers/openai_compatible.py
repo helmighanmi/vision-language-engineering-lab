@@ -19,6 +19,36 @@ from ..inputs import MultimodalInput, normalize_input, normalize_inputs
 from ..operational import backend_errors
 
 
+def _extract_message_content(data: Any) -> str:
+    """Return the assistant message content, or raise a domain error.
+
+    Remote servers occasionally return an empty ``choices`` array, a missing
+    ``message``, or a ``null`` content. Indexing into those shapes raises
+    ``KeyError``/``IndexError``/``TypeError``, which would otherwise leak as a
+    500. Convert them into a clear validation error instead.
+    """
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise InputValidationError(
+            "The model returned an unexpected response shape."
+        ) from exc
+    if content is None:
+        raise InputValidationError("The model returned an empty response.")
+    return str(content).strip()
+
+
+def _post_json(client: httpx.Client, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """POST JSON, raise_for_status, and decode — all under ``backend_errors()``.
+
+    Guarantees that status checks, response decoding, and shape extraction
+    cannot leak a traceback or 500; every exception maps to a domain error.
+    """
+    with backend_errors():
+        response = client.post(path, json=payload)
+        response.raise_for_status()
+        return response.json()
+
 class OpenAICompatibleVLMProvider:
     """VLM provider calling an OpenAI-compatible ``/v1/chat/completions`` endpoint.
 
@@ -70,11 +100,8 @@ class OpenAICompatibleVLMProvider:
             "max_tokens": max_new_tokens,
             "stream": False,
         }
-        with backend_errors():
-            response = self.client.post("/v1/chat/completions", json=payload)
-        response.raise_for_status()
-        data = response.json()
-        return data["choices"][0]["message"]["content"].strip()
+        data = _post_json(self.client, "/v1/chat/completions", payload)
+        return _extract_message_content(data)
 
     def generate_text(
         self,
@@ -93,11 +120,8 @@ class OpenAICompatibleVLMProvider:
             "max_tokens": max_new_tokens,
             "stream": False,
         }
-        with backend_errors():
-            response = self.client.post("/v1/chat/completions", json=payload)
-        response.raise_for_status()
-        data = response.json()
-        return data["choices"][0]["message"]["content"].strip()
+        data = _post_json(self.client, "/v1/chat/completions", payload)
+        return _extract_message_content(data)
 
     def close(self) -> None:
         self.client.close()
@@ -133,24 +157,27 @@ class OpenAICompatibleEmbeddingProvider:
         *,
         prompt: str | None = None,
     ) -> np.ndarray:
+        # OpenAI-compatible embedding endpoints are text-based and accept a
+        # single input or an array of inputs, so send every prepared input in
+        # one request instead of one round-trip per item. Image parts are
+        # dropped because the embeddings endpoint cannot consume them.
         prepared = normalize_inputs(inputs)
-        vectors = []
-        for item in prepared:
-            payload: dict[str, Any] = {
-                "model": self.model,
-                "input": item.get("text", ""),
-            }
-            if "image" in item:
-                payload["input"] = {
-                    "text": item.get("text", ""),
-                    "image": item["image"],
-                }
-            with backend_errors():
-                response = self.client.post("/v1/embeddings", json=payload)
-            response.raise_for_status()
-            data = response.json()
-            vectors.append(data["data"][0]["embedding"])
-        return np.asarray(vectors, dtype=np.float32)
+        texts = [item.get("text", "") for item in prepared]
+        payload: dict[str, Any] = {"model": self.model, "input": texts}
+        if prompt:
+            payload["prompt"] = prompt
+        data = _post_json(self.client, "/v1/embeddings", payload)
+        try:
+            embeddings = [entry["embedding"] for entry in data["data"]]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise InputValidationError(
+                "The embedding service returned an unexpected response shape."
+            ) from exc
+        if len(embeddings) != len(texts):
+            raise InputValidationError(
+                "The embedding service returned the wrong number of embeddings."
+            )
+        return np.asarray(embeddings, dtype=np.float32)
 
     def embed_text(self, text: str) -> np.ndarray:
         return self.encode([{"text": text}])[0]
@@ -211,10 +238,7 @@ class OpenAICompatibleRerankerProvider:
         if prompt:
             payload["prompt"] = prompt
         try:
-            with backend_errors():
-                response = self.client.post("/v1/rerank", json=payload)
-            response.raise_for_status()
-            data = response.json()
+            data = _post_json(self.client, "/v1/rerank", payload)
             raw_results = data.get("results", [])
             if len(raw_results) != len(prepared_docs):
                 raise ValueError("reranker returned wrong number of scores")
@@ -253,7 +277,6 @@ class OpenAICompatibleRerankerProvider:
             query_norm = query_norm_value if query_norm_value > 0 else 1e-12
             scores = (doc_vectors @ query_vector) / (norms.flatten() * query_norm)
             return np.asarray(scores, dtype=np.float32)
-
     def rerank(
         self,
         query: MultimodalInput,

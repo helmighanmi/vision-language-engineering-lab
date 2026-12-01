@@ -154,7 +154,9 @@ def test_embedder_and_reranker_apply_profile_defaults(tmp_path: Path) -> None:
     assert runtime.embedder.model.batch_size == 4
     assert runtime.embedder.model.normalize_embeddings is False
     assert runtime.reranker.model.batch_size == 3
-    assert runtime.reranker.model.normalize_scores is True
+    # The route owns score normalization, so the backend always returns raw
+    # scores regardless of the profile.
+    assert runtime.reranker.model.normalize_scores is False
 
 
 def test_openai_compatible_generator_uses_base_url_and_model() -> None:

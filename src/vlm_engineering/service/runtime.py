@@ -247,7 +247,12 @@ class ServiceRuntime:
                 elif profile_model.model_size is not None:
                     kwargs = {"model_size": profile_model.model_size}
             kwargs.setdefault("batch_size", profile.reranker.batch_size)
-            kwargs.setdefault("normalize_scores", profile.reranker.normalize_scores)
+            # The route is the single owner of score normalization: the backend
+            # always returns raw scores, and the route applies the requested
+            # transform exactly once. Honoring the profile here would normalize
+            # twice whenever a profile (for example the README example) enables
+            # it.
+            kwargs["normalize_scores"] = False
         return QwenRerankerProvider(**kwargs)
 
     def _build_ocr(self) -> Any:

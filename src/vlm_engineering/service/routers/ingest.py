@@ -125,8 +125,19 @@ def ingest(
     runtime = service_runtime(request)
     registry = job_registry(request)
     pipeline_class = _ingestion_pipeline()
+    if not payload.document_id or not payload.document_id.strip():
+        raise InputValidationError("document_id must be a non-empty string.")
+    if not payload.source_file or not payload.source_file.strip():
+        raise InputValidationError("source_file must be a non-empty string.")
     references = [*payload.documents, *payload.images]
     entries = resolve_document_entries(references, config)
+    backend = payload.resolved_ocr_backend(config.ocr_backend)
+    if backend == "none" and any(
+        Path(entry).suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS for entry in entries
+    ):
+        raise InputValidationError(
+            "PDF/Office ingestion requires ocr_backend=ocria-nano (or tesseract)."
+        )
     job = registry.create("ingest")
     background.add_task(
         registry.run,

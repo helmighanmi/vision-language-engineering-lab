@@ -114,8 +114,10 @@ def test_oom_and_unknown_programming_error(monkeypatch, capsys):
         raise TypeError("unexpected bug")
 
     monkeypatch.setattr(cli, "cmd_embed", bug)
-    with pytest.raises(TypeError, match="unexpected bug"):
-        cli.main(["embed", "--text", "q"])
+    # A programming error is caught by main() and reported as exit code 2
+    # instead of leaking a traceback.
+    assert cli.main(["embed", "--text", "q"]) == 2
+    assert "vlm-lab:" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("flag,kind", [("--embedding-size", "Embedding"), ("--reranker-size", "Reranker")])

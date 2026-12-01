@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import socket
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -59,30 +60,54 @@ SUPPORTED_DOCUMENT_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS | frozenset(
 # explicitly enabled. Covers common internal/service metadata ports.
 _FORBIDDEN_PORTS = frozenset({22, 25, 53, 80, 443, 3306, 5432, 6379, 8000, 8080, 9200, 27017})
 
-# Maximum remote image size in bytes (10 MiB).
-_MAX_REMOTE_IMAGE_BYTES = 10 * 1024 * 1024
-# Maximum remote fetch time in seconds.
-_MAX_REMOTE_FETCH_SECONDS = 10.0
+
+def _ip_is_internal(ip: ipaddress._BaseAddress) -> bool:
+    """Return True if an IP address is private/loopback/link-local/reserved."""
+    return (
+        getattr(ip, "is_loopback", False)
+        or getattr(ip, "is_private", False)
+        or getattr(ip, "is_link_local", False)
+        or getattr(ip, "is_reserved", False)
+        or getattr(ip, "is_multicast", False)
+    )
 
 
 def _is_internal_host(host: str) -> bool:
-    """Return True if ``host`` resolves to a private/loopback/link-local address."""
+    """Return True if ``host`` resolves to a private/loopback/link-local address.
+
+    A bare literal-IP check is not enough: hostnames can resolve to internal
+    addresses (DNS rebinding, ``*.nip.io`` styles), and non-canonical IP forms
+    (integer-encoded ``2130706433`` == 127.0.0.1) are not valid literal IPs.
+    Every resolved address is checked so a single internal address rejects the
+    host.
+    """
+    # Canonical literal IP.
     try:
-        info = ipaddress.ip_address(host)
+        return _ip_is_internal(ipaddress.ip_address(host))
     except ValueError:
-        # Not a literal IP; could be a hostname. Reject common internal names.
-        lowered = host.lower()
-        return lowered.endswith((".local", ".internal", ".invalid", ".localhost")) or lowered in (
-            "localhost",
-            "localhost.localdomain",
-        )
-    return (
-        info.is_loopback
-        or info.is_private
-        or info.is_link_local
-        or info.is_reserved
-        or info.is_multicast
-    )
+        pass
+    # Integer-encoded IPv4 (for example "2130706433" == 127.0.0.1).
+    if host.isdigit():
+        num = int(host)
+        if 0 <= num <= 0xFFFFFFFF:
+            try:
+                return _ip_is_internal(ipaddress.ip_address(num))
+            except ValueError:
+                pass
+    # Hostname: resolve via DNS and reject if any address is internal.
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        # Unresolvable hostname cannot be an internal fetch target.
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if _ip_is_internal(ip):
+            return True
+    return False
 
 
 def _enforce_media_root(path: Path | str, root: Path, root_name: str, label: str) -> Path:

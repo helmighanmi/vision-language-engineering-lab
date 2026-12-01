@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -30,7 +29,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config import RateLimit, ServiceConfig
 from .errors import build_error_response
-from .security import extract_api_key
+from .security import compare_digest, extract_api_key
 
 EXEMPT_PATHS = frozenset({"/health", "/ready"})
 _MAX_TRACKED_BUCKETS = 4096
@@ -114,7 +113,7 @@ def rate_limit_subject(scope: Scope, config: ServiceConfig) -> str:
     headers = {name.decode("latin-1"): value.decode("latin-1") for name, value in scope.get("headers", [])}
     presented = extract_api_key(headers)
     if config.api_key is not None and presented is not None and _looks_like_key(presented):
-        if secrets.compare_digest(presented, config.api_key):
+        if compare_digest(presented, config.api_key):
             return f"key:{_fingerprint(presented)}"
     client = scope.get("client")
     host = client[0] if client else "unknown"

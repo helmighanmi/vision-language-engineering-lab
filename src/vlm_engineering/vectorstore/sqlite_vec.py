@@ -16,6 +16,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from ..documents.schemas import VisualChunk
 from ..exceptions import OptionalDependencyError
 from ..retrieval.in_memory import SearchResult
 
@@ -49,7 +50,10 @@ class SqliteVecVectorStore:
         # threads; _lock serializes all access so SQLite's own threading rules
         # are not violated.
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
-        self._lock = threading.Lock()
+        # Reentrant: load() closes and recreates the connection under the lock,
+        # then calls _init_schema(), which itself acquires the same lock. A plain
+        # Lock would deadlock the calling thread forever.
+        self._lock = threading.RLock()
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._init_schema()
 
@@ -107,10 +111,21 @@ class SqliteVecVectorStore:
             self._conn.commit()
 
     @staticmethod
-    def _item_to_json(item: Any) -> dict[str, Any]:
+    def _item_to_json(item: Any) -> Any:
+        if isinstance(item, VisualChunk):
+            return {"__type__": "VisualChunk", **item.to_dict()}
         if isinstance(item, dict):
             return dict(item)
-        return {"text": str(item)}
+        if isinstance(item, (str, int, float, bool)) or item is None:
+            return item
+        return {"__type__": "text", "text": str(item)}
+
+    @staticmethod
+    def _item_from_json(item: Any) -> Any:
+        if isinstance(item, dict) and item.get("__type__") == "VisualChunk":
+            data = {k: v for k, v in item.items() if k != "__type__"}
+            return VisualChunk.from_dict(data)
+        return item
 
     @staticmethod
     def _extract_metadata(item: Any) -> dict[str, Any]:
@@ -129,14 +144,19 @@ class SqliteVecVectorStore:
         query = np.asarray(query_embedding, dtype=np.float32)
         if query.ndim != 1:
             raise ValueError("query_embedding must be a 1-D vector.")
+
+        # Fetch rows under the lock, then score outside the lock so concurrent
+        # queries are not serialized under the global lock (F-8).
         with self._lock:
             rows = self._conn.execute(
                 f"SELECT id, item, metadata, embedding FROM {self.table}"
             ).fetchall()
+
         if not rows:
             return []
-        scored = []
+
         query_norm = float(np.linalg.norm(query))
+        scored = []
         for item_id, item_blob, metadata_blob, embedding_blob in rows:
             vector = np.frombuffer(embedding_blob, dtype=np.float32)
             if vector.shape[0] != query.shape[0]:
@@ -145,7 +165,7 @@ class SqliteVecVectorStore:
             if query_norm == 0 or vector_norm == 0:
                 continue
             similarity = float(np.dot(query, vector) / (query_norm * vector_norm))
-            # Apply metadata filter before scoring.
+            # Apply metadata filter after releasing the lock.
             if filter is not None:
                 try:
                     stored_metadata = json.loads(metadata_blob.decode("utf-8"))
@@ -154,7 +174,7 @@ class SqliteVecVectorStore:
                 if not all(stored_metadata.get(key) == value for key, value in filter.items()):
                     continue
             try:
-                item = json.loads(item_blob.decode("utf-8"))
+                item = self._item_from_json(json.loads(item_blob.decode("utf-8")))
             except (ValueError, UnicodeDecodeError):
                 item = None
             scored.append((item_id, item, similarity))
