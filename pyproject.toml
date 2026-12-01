@@ -154,6 +154,12 @@ notebooks = [
   "pandas>=2.2,<3",
 ]
 
+# Interactive Streamlit lab UI (OCR, ingestion, VLM, extraction).
+ui = [
+  "pandas>=2.2,<3",
+  "streamlit>=1.40,<2",
+]
+
 # Development, testing, static analysis, and security tooling.
 dev = [
   "mypy>=1.18,<2",
