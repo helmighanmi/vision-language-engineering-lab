@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import socket
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,43 @@ def test_remote_url_requires_a_host() -> None:
     config = ServiceConfig(allow_remote_images=True)
     with pytest.raises(InputValidationError, match="host"):
         resolve_media_reference("https:///cat.png", config)
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.0.0.1",        # loopback
+        "169.254.169.254",  # cloud metadata
+        "::1",              # loopback (brackets stripped by urlsplit)
+        "2130706433",       # integer-encoded 127.0.0.1
+    ],
+)
+def test_internal_remote_hosts_are_rejected(host: str) -> None:
+    config = ServiceConfig(allow_remote_images=True)
+    netloc = f"[{host}]" if ":" in host else host
+    with pytest.raises(InputValidationError, match="not publicly routable"):
+        resolve_media_reference(f"http://{netloc}/cat.png", config)
+
+
+def test_dns_rebinding_host_resolved_to_loopback_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A public-looking name that resolves to an internal address is rejected."""
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "evil.nip.io":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    config = ServiceConfig(allow_remote_images=True)
+    with pytest.raises(InputValidationError, match="not publicly routable"):
+        resolve_media_reference("http://evil.nip.io/cat.png", config)
+
+
+def test_public_remote_host_is_allowed() -> None:
+    config = ServiceConfig(allow_remote_images=True)
+    assert resolve_media_reference("https://8.8.8.8/cat.png", config) == "https://8.8.8.8/cat.png"
 
 
 def test_unsupported_scheme_is_rejected() -> None:
