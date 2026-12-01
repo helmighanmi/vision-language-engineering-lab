@@ -49,7 +49,10 @@ class SqliteVecVectorStore:
         # threads; _lock serializes all access so SQLite's own threading rules
         # are not violated.
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
-        self._lock = threading.Lock()
+        # Reentrant: load() closes and recreates the connection under the lock,
+        # then calls _init_schema(), which itself acquires the same lock. A plain
+        # Lock would deadlock the calling thread forever.
+        self._lock = threading.RLock()
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._init_schema()
 
