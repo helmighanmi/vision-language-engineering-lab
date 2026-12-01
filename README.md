@@ -646,6 +646,12 @@ HTTP service API:
 python -m pip install -e ".[service]"
 ```
 
+Streamlit lab UI:
+
+```bash
+python -m pip install -e ".[ui]"
+```
+
 All runtime features:
 
 ```bash
@@ -672,6 +678,30 @@ Confirm the CLI:
 vlm-lab --help
 vlm-lab models
 ```
+
+### Streamlit lab UI
+
+The optional `[ui]` extra adds a Streamlit front-end for the core services:
+OCRia-nano parsing, ingestion into `VisualChunk` JSONL, Qwen3-VL generation and
+NuExtract3 extraction.
+
+```bash
+python -m pip install -e ".[ui]"
+streamlit run src/vlm_engineering/ui/app.py
+```
+
+The UI supports two backends, selected in the sidebar:
+
+- **Local** (default) runs everything in-process, so it needs the matching
+  extras for the features you use (`[ocr]`, `[qwen]`, ...). The OCRia-nano
+  model lifecycle (license acceptance, download, removal) is only available
+  here.
+- **HTTP** calls a running `vlm-lab serve` instance. Files are not uploaded:
+  the service resolves paths against its own media root, so use a path or URL
+  the service can already read, or point both at a shared directory.
+
+Uploads and parse outputs are written under `~/.vlm-lab/media` by default; set
+a different media root in the sidebar.
 
 ---
 
