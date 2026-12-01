@@ -144,14 +144,19 @@ class SqliteVecVectorStore:
         query = np.asarray(query_embedding, dtype=np.float32)
         if query.ndim != 1:
             raise ValueError("query_embedding must be a 1-D vector.")
+
+        # Fetch rows under the lock, then score outside the lock so concurrent
+        # queries are not serialized under the global lock (F-8).
         with self._lock:
             rows = self._conn.execute(
                 f"SELECT id, item, metadata, embedding FROM {self.table}"
             ).fetchall()
+
         if not rows:
             return []
-        scored = []
+
         query_norm = float(np.linalg.norm(query))
+        scored = []
         for item_id, item_blob, metadata_blob, embedding_blob in rows:
             vector = np.frombuffer(embedding_blob, dtype=np.float32)
             if vector.shape[0] != query.shape[0]:
@@ -160,7 +165,7 @@ class SqliteVecVectorStore:
             if query_norm == 0 or vector_norm == 0:
                 continue
             similarity = float(np.dot(query, vector) / (query_norm * vector_norm))
-            # Apply metadata filter before scoring.
+            # Apply metadata filter after releasing the lock.
             if filter is not None:
                 try:
                     stored_metadata = json.loads(metadata_blob.decode("utf-8"))

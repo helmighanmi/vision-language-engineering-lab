@@ -142,7 +142,7 @@ def index(
             explicit_ids.append(chunk_id)
     if len(set(explicit_ids)) != len(explicit_ids):
         raise InputValidationError("chunk_id values must be unique within one indexing batch.")
-    ids = [str(chunk.get("chunk_id") or uuid.uuid4()) for position, chunk in enumerate(payload.chunks)]
+    ids = [str(chunk.get("chunk_id") or uuid.uuid4()) for chunk in payload.chunks]
     job = registry.create("index")
     background.add_task(
         registry.run,

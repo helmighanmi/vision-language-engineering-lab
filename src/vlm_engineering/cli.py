@@ -856,9 +856,7 @@ def cmd_index(args: argparse.Namespace) -> int:
             line = line.strip()
             if not line:
                 continue
-            import json as _json
-
-            data = _json.loads(line)
+            data = json.loads(line)
             chunks.append(data)
 
     # Embed chunks using their fused text.

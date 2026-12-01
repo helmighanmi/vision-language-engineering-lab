@@ -148,19 +148,22 @@ class VisualRAGPipeline:
         question: str,
         *,
         top_k: int = 3,
+        max_new_tokens: int = 700,
     ) -> RAGAnswer:
         """Answer a question using retrieved textual and visual evidence.
 
         Retrieval is performed using the textual representation of each
         visual chunk. The original image associated with the highest-ranked
-        chunk is then supplied to the VLM together with the retrieved
-        evidence.
+        chunk (that has an image reference) is then supplied to the VLM together
+        with the retrieved evidence.
 
         Args:
             question:
                 User question.
             top_k:
                 Number of chunks used as evidence.
+            max_new_tokens:
+                Maximum number of new tokens to generate.
 
         Returns:
             Grounded answer together with the retrieved chunks.
@@ -176,6 +179,13 @@ class VisualRAGPipeline:
                 chunks=(),
             )
 
+        # Select the first chunk with a non‑empty image reference.
+        image_chunk = None
+        for chunk in chunks:
+            if chunk.image_ref:
+                image_chunk = chunk
+                break
+
         evidence = "\n\n".join(
             (f"SOURCE: {chunk.source_file}, page {chunk.page}\n{chunk.text}") for chunk in chunks
         )
@@ -189,9 +199,9 @@ class VisualRAGPipeline:
         )
 
         answer = self.generator.generate(
-            chunks[0].image_ref,
+            image_chunk.image_ref if image_chunk else chunks[0].image_ref,
             prompt,
-            max_new_tokens=700,
+            max_new_tokens=max_new_tokens,
         )
 
         return RAGAnswer(

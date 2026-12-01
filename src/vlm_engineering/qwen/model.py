@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import gc
+import threading
 from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import unquote, urlparse
@@ -109,6 +110,8 @@ class QwenVLModel:
         if model_source is not None and model_size is not None:
             raise InputValidationError("Provide either model_source or model_size, not both.")
 
+        self._load_lock = threading.Lock()
+
         if model_source is None:
             resolved_source = resolve_qwen_model_id(model_size=model_size)
         else:
@@ -176,37 +179,38 @@ class QwenVLModel:
         """Load and return ``(model, processor)`` exactly once."""
         if self._model is not None and self._processor is not None:
             return self._model, self._processor
+        with self._load_lock:
+            if self._model is None or self._processor is None:
+                try:
+                    from transformers import AutoModelForImageTextToText, AutoProcessor
+                except ImportError as exc:
+                    raise OptionalDependencyError(
+                        'Install Qwen dependencies with: pip install "vision-language-engineering-lab[qwen]"'
+                    ) from exc
 
-        try:
-            from transformers import AutoModelForImageTextToText, AutoProcessor
-        except ImportError as exc:
-            raise OptionalDependencyError(
-                'Install Qwen dependencies with: pip install "vision-language-engineering-lab[qwen]"'
-            ) from exc
+                common = {
+                    "local_files_only": self.local_files_only,
+                    "trust_remote_code": self.trust_remote_code,
+                }
 
-        common = {
-            "local_files_only": self.local_files_only,
-            "trust_remote_code": self.trust_remote_code,
-        }
+                with backend_errors(loading=True):
+                    processor = AutoProcessor.from_pretrained(
+                        self.model_source,
+                        **common,
+                    )
 
-        with backend_errors(loading=True):
-            processor = AutoProcessor.from_pretrained(
-                self.model_source,
-                **common,
-            )
+                    model = AutoModelForImageTextToText.from_pretrained(
+                        self.model_source,
+                        device_map=self.device_map,
+                        dtype=self.dtype,
+                        **common,
+                    )
 
-            model = AutoModelForImageTextToText.from_pretrained(
-                self.model_source,
-                device_map=self.device_map,
-                dtype=self.dtype,
-                **common,
-            )
+                if model is None or processor is None:
+                    raise ModelLoadError(f"Unable to load model from {self.model_source!r}.")
 
-        if model is None or processor is None:
-            raise ModelLoadError(f"Unable to load model from {self.model_source!r}.")
-
-        self._processor = processor
-        self._model = model
+                self._processor = processor
+                self._model = model
         return self._model, self._processor
 
     @staticmethod

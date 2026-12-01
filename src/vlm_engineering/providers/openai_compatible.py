@@ -38,6 +38,17 @@ def _extract_message_content(data: Any) -> str:
     return str(content).strip()
 
 
+def _post_json(client: httpx.Client, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """POST JSON, raise_for_status, and decode — all under ``backend_errors()``.
+
+    Guarantees that status checks, response decoding, and shape extraction
+    cannot leak a traceback or 500; every exception maps to a domain error.
+    """
+    with backend_errors():
+        response = client.post(path, json=payload)
+        response.raise_for_status()
+        return response.json()
+
 class OpenAICompatibleVLMProvider:
     """VLM provider calling an OpenAI-compatible ``/v1/chat/completions`` endpoint.
 
@@ -89,10 +100,7 @@ class OpenAICompatibleVLMProvider:
             "max_tokens": max_new_tokens,
             "stream": False,
         }
-        with backend_errors():
-            response = self.client.post("/v1/chat/completions", json=payload)
-        response.raise_for_status()
-        data = response.json()
+        data = _post_json(self.client, "/v1/chat/completions", payload)
         return _extract_message_content(data)
 
     def generate_text(
@@ -112,10 +120,7 @@ class OpenAICompatibleVLMProvider:
             "max_tokens": max_new_tokens,
             "stream": False,
         }
-        with backend_errors():
-            response = self.client.post("/v1/chat/completions", json=payload)
-        response.raise_for_status()
-        data = response.json()
+        data = _post_json(self.client, "/v1/chat/completions", payload)
         return _extract_message_content(data)
 
     def close(self) -> None:
@@ -161,10 +166,7 @@ class OpenAICompatibleEmbeddingProvider:
         payload: dict[str, Any] = {"model": self.model, "input": texts}
         if prompt:
             payload["prompt"] = prompt
-        with backend_errors():
-            response = self.client.post("/v1/embeddings", json=payload)
-        response.raise_for_status()
-        data = response.json()
+        data = _post_json(self.client, "/v1/embeddings", payload)
         try:
             embeddings = [entry["embedding"] for entry in data["data"]]
         except (KeyError, IndexError, TypeError) as exc:
@@ -235,14 +237,10 @@ class OpenAICompatibleRerankerProvider:
         }
         if prompt:
             payload["prompt"] = prompt
-        try:
-            with backend_errors():
-                response = self.client.post("/v1/rerank", json=payload)
-            response.raise_for_status()
-            data = response.json()
-            raw_results = data.get("results", [])
-            if len(raw_results) != len(prepared_docs):
-                raise ValueError("reranker returned wrong number of scores")
+        data = _post_json(self.client, "/v1/rerank", payload)
+        raw_results = data.get("results", [])
+        if len(raw_results) != len(prepared_docs):
+            raise ValueError("reranker returned wrong number of scores")
             scores: list[float] = [0.0] * len(prepared_docs)
             seen_indices: set[int] = set()
             for item in raw_results:
@@ -261,24 +259,6 @@ class OpenAICompatibleRerankerProvider:
             if len(seen_indices) != len(prepared_docs):
                 raise ValueError("reranker returned missing indices.")
             return np.asarray(scores, dtype=np.float32)
-        except (httpx.HTTPError, ValueError, KeyError):
-            if not self.fallback_to_local:
-                # Surface authentication/status/parsing failures instead of
-                # silently switching to a local model that may not be installed.
-                raise
-            # Fallback: cosine similarity between query and document text.
-            from ..retrieval.multimodal_embedding import QwenVLEmbedder
-
-            embedder = QwenVLEmbedder()
-            query_vector = embedder.embed_text(prepared_query.get("text", ""))
-            doc_vectors = embedder.encode(prepared_docs)
-            norms = np.linalg.norm(doc_vectors, axis=1, keepdims=True)
-            norms = np.where(norms == 0, 1e-12, norms)
-            query_norm_value = float(np.linalg.norm(query_vector))
-            query_norm = query_norm_value if query_norm_value > 0 else 1e-12
-            scores = (doc_vectors @ query_vector) / (norms.flatten() * query_norm)
-            return np.asarray(scores, dtype=np.float32)
-
     def rerank(
         self,
         query: MultimodalInput,
