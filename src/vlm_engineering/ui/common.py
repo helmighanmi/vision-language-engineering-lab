@@ -20,7 +20,7 @@ from typing import Any, Callable, TypeVar
 
 import streamlit as st
 
-from ..exceptions import VLMEngineeringError
+from ..exceptions import InputValidationError, VLMEngineeringError
 from .backend import (
     Capabilities,
     HttpBackend,
@@ -56,6 +56,8 @@ def init_state() -> None:
         "http_api_key": "",
         "model_size": "2b",
         "model_source": "",
+        "retrieval_model_size": "2b",
+        "retrieval_model_source": "",
         "ocr_backend": "ocria-nano",
     }
     for key, value in defaults.items():
@@ -85,6 +87,82 @@ def model_kwargs() -> dict[str, Any]:
         "model_size": st.session_state.get("model_size") or "2b",
         "model_source": st.session_state.get("model_source") or None,
     }
+
+
+def retrieval_kwargs() -> dict[str, Any]:
+    """Model selection shared by the embedding and reranking pages."""
+    return {
+        "model_size": st.session_state.get("retrieval_model_size") or "2b",
+        "model_source": st.session_state.get("retrieval_model_source") or None,
+    }
+
+
+def read_records(data: bytes | str) -> list[dict[str, Any]]:
+    """Parse a JSON array or JSONL payload into a list of mappings."""
+    text = data.decode("utf-8") if isinstance(data, bytes) else data
+    stripped = text.strip()
+    if not stripped:
+        return []
+    if stripped.startswith("["):
+        value = json.loads(stripped)
+        if not isinstance(value, list):
+            raise InputValidationError("Expected a JSON array of records.")
+        records = value
+    else:
+        records = [
+            json.loads(line)
+            for line in stripped.splitlines()
+            if line.strip()
+        ]
+    result: list[dict[str, Any]] = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise InputValidationError("Every record must be a JSON object.")
+        result.append(record)
+    return result
+
+
+def records_source_widget(
+    key: str,
+    *,
+    allow_ingest: bool = False,
+    height: int = 160,
+) -> list[dict[str, Any]]:
+    """Render an upload/paste/ingestion picker and parse the chosen records."""
+    options = ["Upload JSON", "Paste JSON"]
+    ingest = st.session_state.get("ingest_outcome")
+    ingest_chunks = getattr(ingest, "chunks", None) if allow_ingest else None
+    if ingest_chunks:
+        options.insert(0, "Last ingestion result")
+
+    choice = st.radio("Source", options, key=f"{key}_source", horizontal=True)
+
+    if choice == "Last ingestion result":
+        return [dict(chunk) for chunk in ingest_chunks or ()]
+
+    if choice == "Upload JSON":
+        uploaded = st.file_uploader(
+            "JSON / JSONL file",
+            type=["json", "jsonl", "ndjson"],
+            key=f"{key}_upload",
+        )
+        if uploaded is None:
+            return []
+        raw: bytes | str = uploaded.getvalue()
+    else:
+        raw = st.text_area(
+            "JSON / JSONL records",
+            height=height,
+            key=f"{key}_text",
+        )
+        if not raw.strip():
+            return []
+
+    try:
+        return read_records(raw)
+    except (json.JSONDecodeError, InputValidationError) as exc:
+        st.error(f"Invalid records: {exc}")
+        return []
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +325,19 @@ def render_sidebar() -> None:
         st.text_input(
             "Model source (optional)",
             key="model_source",
+            help="Hugging Face model ID or local snapshot directory.",
+        )
+
+        st.divider()
+        st.caption("Retrieval models")
+        st.text_input(
+            "Embedding/rerank size",
+            key="retrieval_model_size",
+            help="Qwen3-VL embedding and reranker preset: 2b or 8b.",
+        )
+        st.text_input(
+            "Embedding/rerank source (optional)",
+            key="retrieval_model_source",
             help="Hugging Face model ID or local snapshot directory.",
         )
 

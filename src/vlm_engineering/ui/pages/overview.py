@@ -69,6 +69,9 @@ st.markdown(
 2. **Ingest → Chunks** — turn parsed pages into `VisualChunk` JSONL for indexing.
 3. **VLM Playground** — describe an image or run structured visual analysis.
 4. **Extraction** — run NuExtract3 with a JSON template or in Markdown mode.
+5. **Embed & Rerank** — turn text/images into vectors and score candidates.
+6. **Index & Query** — persist chunks to a vector store and run visual RAG.
+7. **Evaluation** — measure recall, nDCG and MRR on labelled cases.
 """
 )
 

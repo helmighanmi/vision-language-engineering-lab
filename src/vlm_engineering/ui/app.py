@@ -33,6 +33,9 @@ PAGES = [
     st.Page("pages/ingest_chunks.py", title="Ingest → Chunks", icon="🧩"),
     st.Page("pages/vlm.py", title="VLM Playground", icon="🖼️"),
     st.Page("pages/extraction.py", title="Extraction", icon="📋"),
+    st.Page("pages/embed_rerank.py", title="Embed & Rerank", icon="🧭"),
+    st.Page("pages/index_query.py", title="Index & Query", icon="🗂️"),
+    st.Page("pages/evaluation.py", title="Evaluation", icon="📊"),
 ]
 
 st.navigation(PAGES).run()

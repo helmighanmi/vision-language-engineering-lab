@@ -682,8 +682,9 @@ vlm-lab models
 ### Streamlit lab UI
 
 The optional `[ui]` extra adds a Streamlit front-end for the core services:
-OCRia-nano parsing, ingestion into `VisualChunk` JSONL, Qwen3-VL generation and
-NuExtract3 extraction.
+OCRia-nano parsing, ingestion into `VisualChunk` JSONL, Qwen3-VL generation,
+NuExtract3 extraction, multimodal embedding and reranking, vector indexing with
+visual RAG, and retrieval evaluation.
 
 ```bash
 python -m pip install -e ".[ui]"
@@ -693,12 +694,17 @@ streamlit run src/vlm_engineering/ui/app.py
 The UI supports two backends, selected in the sidebar:
 
 - **Local** (default) runs everything in-process, so it needs the matching
-  extras for the features you use (`[ocr]`, `[qwen]`, ...). The OCRia-nano
-  model lifecycle (license acceptance, download, removal) is only available
-  here.
+  extras for the features you use (`[ocr]`, `[qwen]`, `[stores]`, ...). The
+  OCRia-nano model lifecycle (license acceptance, download, removal) is only
+  available here.
 - **HTTP** calls a running `vlm-lab serve` instance. Files are not uploaded:
   the service resolves paths against its own media root, so use a path or URL
-  the service can already read, or point both at a shared directory.
+  the service can already read, or point both at a shared directory. The HTTP
+  backend queries the service's configured vector store.
+
+The **Index** tab persists chunks to `memory`, `sqlite-vec`, or `qdrant`; the
+latter two need the `[stores]` extra. **Query** rebuilds an in-memory index
+from the supplied chunks in local mode, so it works without a store.
 
 Uploads and parse outputs are written under `~/.vlm-lab/media` by default; set
 a different media root in the sidebar.
