@@ -513,12 +513,24 @@ def test_rerank_requires_documents(tmp_path: Path) -> None:
 
 
 def test_query_retrieves_reranks_and_answers(tmp_path: Path) -> None:
-    harness = _Harness(tmp_path)
+    harness = _Harness(
+        tmp_path,
+        results=[
+            SearchResult({"chunk_id": "c1", "text": "evidence one", "page": 1}, 0.9, 1),
+            SearchResult({"chunk_id": "c2", "text": "evidence two", "page": 2}, 0.8, 2),
+        ],
+    )
     response = harness.client.post("/v1/query", json={"question": "What is shown?", "top_k": 2})
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["answer"] == "generated answer"
     assert len(body["chunks"]) == 2
+    # The response returns the stored chunk payloads (with chunk_id/page),
+    # not the canonical reranker inputs, so metadata survives reranking.
+    assert body["chunks"][0]["item"]["chunk_id"] == "c1"
+    assert body["chunks"][0]["item"]["page"] == 1
+    assert body["chunks"][1]["item"]["chunk_id"] == "c2"
+    assert body["chunks"][1]["item"]["page"] == 2
     assert harness.store.searches[0]["top_k"] == 12
     assert "SOURCE 1: evidence one" in str(harness.generator.text_calls[0]["prompt"])
 

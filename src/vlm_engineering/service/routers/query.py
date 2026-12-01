@@ -184,7 +184,7 @@ def query(payload: QueryRequest, request: Request) -> QueryResponse:
         answer=answer,
         chunks=[
             {"item": result.item, "score": float(result.score), "rank": int(result.rank)}
-            for result in results
+            for result in scored_results
         ],
         model=model,
     )
