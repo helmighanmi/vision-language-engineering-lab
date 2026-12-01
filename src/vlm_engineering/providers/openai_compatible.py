@@ -237,10 +237,11 @@ class OpenAICompatibleRerankerProvider:
         }
         if prompt:
             payload["prompt"] = prompt
-        data = _post_json(self.client, "/v1/rerank", payload)
-        raw_results = data.get("results", [])
-        if len(raw_results) != len(prepared_docs):
-            raise ValueError("reranker returned wrong number of scores")
+        try:
+            data = _post_json(self.client, "/v1/rerank", payload)
+            raw_results = data.get("results", [])
+            if len(raw_results) != len(prepared_docs):
+                raise ValueError("reranker returned wrong number of scores")
             scores: list[float] = [0.0] * len(prepared_docs)
             seen_indices: set[int] = set()
             for item in raw_results:
@@ -258,6 +259,23 @@ class OpenAICompatibleRerankerProvider:
                 scores[index] = score
             if len(seen_indices) != len(prepared_docs):
                 raise ValueError("reranker returned missing indices.")
+            return np.asarray(scores, dtype=np.float32)
+        except (httpx.HTTPError, ValueError, KeyError):
+            if not self.fallback_to_local:
+                # Surface authentication/status/parsing failures instead of
+                # silently switching to a local model that may not be installed.
+                raise
+            # Fallback: cosine similarity between query and document text.
+            from ..retrieval.multimodal_embedding import QwenVLEmbedder
+
+            embedder = QwenVLEmbedder()
+            query_vector = embedder.embed_text(prepared_query.get("text", ""))
+            doc_vectors = embedder.encode(prepared_docs)
+            norms = np.linalg.norm(doc_vectors, axis=1, keepdims=True)
+            norms = np.where(norms == 0, 1e-12, norms)
+            query_norm_value = float(np.linalg.norm(query_vector))
+            query_norm = query_norm_value if query_norm_value > 0 else 1e-12
+            scores = (doc_vectors @ query_vector) / (norms.flatten() * query_norm)
             return np.asarray(scores, dtype=np.float32)
     def rerank(
         self,
