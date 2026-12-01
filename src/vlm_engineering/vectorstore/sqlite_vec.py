@@ -16,6 +16,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from ..documents.schemas import VisualChunk
 from ..exceptions import OptionalDependencyError
 from ..retrieval.in_memory import SearchResult
 
@@ -110,10 +111,21 @@ class SqliteVecVectorStore:
             self._conn.commit()
 
     @staticmethod
-    def _item_to_json(item: Any) -> dict[str, Any]:
+    def _item_to_json(item: Any) -> Any:
+        if isinstance(item, VisualChunk):
+            return {"__type__": "VisualChunk", **item.to_dict()}
         if isinstance(item, dict):
             return dict(item)
-        return {"text": str(item)}
+        if isinstance(item, (str, int, float, bool)) or item is None:
+            return item
+        return {"__type__": "text", "text": str(item)}
+
+    @staticmethod
+    def _item_from_json(item: Any) -> Any:
+        if isinstance(item, dict) and item.get("__type__") == "VisualChunk":
+            data = {k: v for k, v in item.items() if k != "__type__"}
+            return VisualChunk.from_dict(data)
+        return item
 
     @staticmethod
     def _extract_metadata(item: Any) -> dict[str, Any]:
@@ -157,7 +169,7 @@ class SqliteVecVectorStore:
                 if not all(stored_metadata.get(key) == value for key, value in filter.items()):
                     continue
             try:
-                item = json.loads(item_blob.decode("utf-8"))
+                item = self._item_from_json(json.loads(item_blob.decode("utf-8")))
             except (ValueError, UnicodeDecodeError):
                 item = None
             scored.append((item_id, item, similarity))

@@ -23,6 +23,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from ..documents.schemas import VisualChunk
 from ..exceptions import InputValidationError, OptionalDependencyError
 from ..retrieval.in_memory import SearchResult
 
@@ -209,7 +210,10 @@ class QdrantVectorStore:
                 "chunk_id": item_id,
                 "metadata": {},
             }
-            if isinstance(item, dict):
+            if isinstance(item, VisualChunk):
+                payload["metadata"] = dict(item.metadata)
+                payload["item"] = {"__type__": "VisualChunk", **item.to_dict()}
+            elif isinstance(item, dict):
                 payload["metadata"] = item.get("metadata", {})
                 payload["item"] = item
             else:
@@ -286,6 +290,9 @@ class QdrantVectorStore:
         for point in results:
             payload = point.payload or {}
             item = payload.get("item")
+            if isinstance(item, dict) and item.get("__type__") == "VisualChunk":
+                data = {k: v for k, v in item.items() if k != "__type__"}
+                item = VisualChunk.from_dict(data)
             scored.append(SearchResult(item=item, score=float(point.score), rank=0))
         scored.sort(key=lambda entry: entry.score, reverse=True)
         for rank, result in enumerate(scored, start=1):

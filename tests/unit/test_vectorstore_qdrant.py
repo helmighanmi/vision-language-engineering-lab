@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from vlm_engineering.documents.schemas import VisualChunk
 from vlm_engineering.vectorstore.qdrant import QdrantVectorStore
 
 # -- fake qdrant-client -----------------------------------------------------
@@ -230,6 +231,22 @@ def test_add_preserves_item_payload(client: FakeQdrantClient) -> None:
     item = results[0].item
     assert item["chunk_id"] == "c1"
     assert item["page"] == 3
+
+
+def test_add_preserves_visualchunk_payload(client: FakeQdrantClient) -> None:
+    store = _store(client)
+    chunk = VisualChunk(
+        "c1", "doc1", "f1.pdf", 1, "diagram", "Title", "text", "",
+        metadata={"department": "eng"},
+    )
+    store.add(np.array([[1.0, 0.0]], dtype=np.float32), [chunk], ids=["id-1"])
+    results = store.search(np.array([1.0, 0.0], dtype=np.float32), top_k=5)
+    assert len(results) == 1
+    item = results[0].item
+    assert isinstance(item, VisualChunk)
+    assert item.chunk_id == "c1"
+    assert item.page == 1
+    assert item.metadata == {"department": "eng"}
 
 
 def test_add_rejects_duplicate_id(client: FakeQdrantClient) -> None:
