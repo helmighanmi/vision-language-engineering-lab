@@ -91,6 +91,47 @@ def test_upsert_inserts_new_id() -> None:
     assert store.count() == 2
 
 
+def test_upsert_requires_embeddings_and_items() -> None:
+    store = MemoryVectorStore()
+    store.add(np.array([_make_vector(1.0)]), ["a"], ids=["id-1"])
+    # Partial upserts are rejected outright instead of corrupting the store.
+    with pytest.raises(ValueError, match="requires both embeddings and items"):
+        store.upsert(["id-1"], items=["replaced"])
+    with pytest.raises(ValueError, match="requires both embeddings and items"):
+        store.upsert(["id-1"], embeddings=np.array([_make_vector(0.0)], dtype=np.float32))
+    # The store is still usable after the rejected upserts.
+    results = store.search(_make_vector(1.0), top_k=5)
+    assert results[0].item == "a"
+    assert store.count() == 1
+
+
+def test_upsert_rejects_zero_vector() -> None:
+    store = MemoryVectorStore()
+    store.add(np.array([_make_vector(1.0)]), ["a"], ids=["id-1"])
+    with pytest.raises(ValueError, match="nonzero norm"):
+        store.upsert(
+            ["id-1"],
+            embeddings=np.zeros((1, 4), dtype=np.float32),
+            items=["replaced"],
+        )
+    # The original row is untouched.
+    results = store.search(_make_vector(1.0), top_k=5)
+    assert results[0].item == "a"
+
+
+def test_default_ids_keep_increasing_after_delete() -> None:
+    store = MemoryVectorStore()
+    store.add(np.array([_make_vector(1.0), _make_vector(0.0, offset=2.0)]), ["a", "b"])
+    assert set(store._id_to_position) == {"id-0", "id-1"}
+    store.delete(["id-0"])
+    # Auto-generated ids must not reuse ids that still exist after compaction.
+    store.add(np.array([_make_vector(0.0, offset=3.0)]), ["c"])
+    assert set(store._id_to_position) == {"id-1", "id-2"}
+    assert store.count() == 2
+    # The newly added item is retrievable.
+    assert any(result.item == "c" for result in store.search(_make_vector(0.0, offset=3.0), top_k=5))
+
+
 def test_delete_removes_item() -> None:
     store = MemoryVectorStore()
     store.add(

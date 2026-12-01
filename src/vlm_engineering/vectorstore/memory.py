@@ -34,11 +34,16 @@ class MemoryVectorStore:
         self._id_to_position: dict[str, int] = {}
         self._position_to_id: list[str | None] = []
         self._metadata: list[dict[str, Any]] = []
+        # Monotonic counter for auto-generated ids. It only ever increases so
+        # ids stay unique even after delete() compacts the stored items.
+        self._next_id: int = 0
 
     # -- internal helpers -------------------------------------------------
 
     def _default_ids(self, count: int) -> list[str]:
-        return [f"id-{len(self._items) + index}" for index in range(count)]
+        ids = [f"id-{self._next_id + index}" for index in range(count)]
+        self._next_id += count
+        return ids
 
     def _extract_metadata(self, item: Any) -> dict[str, Any]:
         metadata: dict[str, Any] = {}
@@ -146,6 +151,15 @@ class MemoryVectorStore:
         duplicate = set(resolved_ids) & set(self._id_to_position)
         if duplicate:
             raise ValueError(f"ids already exist: {sorted(duplicate)}.")
+        # Keep the monotonic counter ahead of explicitly supplied numeric ids
+        # (for example "id-10") so auto-generated ids never reuse them.
+        for item_id in resolved_ids:
+            prefix = "id-"
+            if isinstance(item_id, str) and item_id.startswith(prefix):
+                try:
+                    self._next_id = max(self._next_id, int(item_id[len(prefix):]) + 1)
+                except ValueError:
+                    pass
         # All validation passed; publish one complete replacement state.
         start = len(self._items)
         new_items = list(self._items) + list(items)
@@ -189,44 +203,55 @@ class MemoryVectorStore:
         items: Sequence[Any] | None = None,
     ) -> None:
         ids = list(ids)
-        embeddings = (
-            None if embeddings is None else np.asarray(embeddings, dtype=np.float64)
+        if embeddings is None or items is None:
+            raise ValueError("upsert requires both embeddings and items.")
+        matrix = np.asarray(embeddings, dtype=np.float64)
+        items = list(items)
+        if matrix.ndim != 2 or len(matrix) != len(items) or len(matrix) != len(ids):
+            raise ValueError("ids, embeddings and items must have equal length.")
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate ids within the same batch are not allowed.")
+        if not np.isfinite(matrix).all():
+            raise ValueError("embeddings must contain only finite values.")
+        if np.any(np.linalg.norm(matrix, axis=1) == 0):
+            raise ValueError("embeddings must have nonzero norm.")
+
+        # Build the replacement state entirely before publishing, so a failed
+        # upsert can never leave the store half-updated.
+        new_items = list(self._items)
+        new_metadata = list(self._metadata)
+        new_id_to_position = dict(self._id_to_position)
+        new_position_to_id = list(self._position_to_id)
+        new_embeddings: list[np.ndarray] = (
+            [row.copy() for row in self._embeddings]
+            if self._embeddings is not None
+            else []
         )
-        items = None if items is None else list(items)
-        if embeddings is not None and items is not None:
-            if len(ids) != len(embeddings) or len(ids) != len(items):
-                raise ValueError("ids, embeddings and items must have equal length.")
-        for item_id in ids:
+
+        for item_id, item, vector in zip(ids, items, matrix, strict=True):
             position = self._id_to_position.get(item_id)
-            row_index = ids.index(item_id)
             if position is None:
-                # Insert a new id.
-                position = len(self._items)
-                row = (
-                    embeddings[row_index].reshape(1, -1)
-                    if embeddings is not None
-                    else None
-                )
-                item = items[row_index] if items is not None else None
-                self._items.append(item)
-                self._id_to_position[item_id] = position
-                self._position_to_id.append(item_id)
-                self._metadata.append(self._extract_metadata(item) if item is not None else {})
-                if row is not None:
-                    if self._embeddings is None:
-                        self._embeddings = row.copy()
-                    else:
-                        self._embeddings = np.vstack([self._embeddings, row])
+                # Insert a new id at the end.
+                position = len(new_items)
+                new_items.append(item)
+                new_metadata.append(self._extract_metadata(item))
+                new_id_to_position[item_id] = position
+                new_position_to_id.append(item_id)
+                new_embeddings.append(vector.copy())
             else:
-                if embeddings is not None:
-                    vector = embeddings[row_index].reshape(1, -1)
-                    if self._embeddings is not None:
-                        self._embeddings[position] = vector / np.linalg.norm(vector)
-                if items is not None:
-                    self._items[position] = items[row_index]
-                    self._metadata[position] = self._extract_metadata(
-                        items[row_index]
-                    )
+                # Replace the existing row in place.
+                new_items[position] = item
+                new_metadata[position] = self._extract_metadata(item)
+                new_position_to_id[position] = item_id
+                new_embeddings[position] = vector
+
+        self._items = new_items
+        self._metadata = new_metadata
+        self._id_to_position = new_id_to_position
+        self._position_to_id = new_position_to_id
+        self._embeddings = (
+            np.asarray(new_embeddings, dtype=np.float64) if new_embeddings else None
+        )
         self._rebuild_index()
 
     def delete(self, ids: Sequence[str]) -> None:
