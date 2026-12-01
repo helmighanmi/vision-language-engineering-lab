@@ -54,6 +54,17 @@ def extract_api_key(headers: Mapping[str, str]) -> str | None:
     return None
 
 
+def compare_digest(presented: str, expected: str) -> bool:
+    """Constant-time comparison of two API keys as UTF-8 bytes.
+
+    :func:`secrets.compare_digest` raises ``TypeError`` for non-ASCII ``str``
+    values, so keys are encoded before comparison. Any Unicode key is supported
+    without raising, keeping the comparison constant-time regardless of the
+    configured key.
+    """
+    return secrets.compare_digest(presented.encode("utf-8"), expected.encode("utf-8"))
+
+
 def authenticate(headers: Mapping[str, str], config: ServiceConfig) -> None:
     """Validate the request against ``config.api_key``; no-op when unset.
 
@@ -64,10 +75,7 @@ def authenticate(headers: Mapping[str, str], config: ServiceConfig) -> None:
     if config.api_key is None:
         return
     presented = extract_api_key(headers)
-    if presented is None or not secrets.compare_digest(
-        presented.encode("utf-8"),
-        config.api_key.encode("utf-8"),
-    ):
+    if presented is None or not compare_digest(presented, config.api_key):
         raise AuthenticationError()
 
 
