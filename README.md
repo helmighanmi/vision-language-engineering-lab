@@ -14,7 +14,7 @@ Research Profile: https://www.researchgate.net/profile/Ghanmi-Helmi
 
 The implementation lives under `src/vlm_engineering/`. Notebooks are analysis/demo clients, `examples/` provides small API examples, and `scenarios/` contains end-to-end application recipes.
 
-> **v0.5.0 compatibility target:** Python 3.11, 3.12, and 3.13.
+> **v0.5.1 compatibility target:** Python 3.11, 3.12, and 3.13.
 
 v0.3.1 introduced the two-stage multimodal retrieval stack:
 
@@ -1726,20 +1726,20 @@ docker compose run --rm \
 
 ```bash
 docker build \
-  -t vision-language-engineering-lab:0.5.0 \
+  -t vision-language-engineering-lab:0.5.1 \
   .
 ```
 
 ```bash
 docker run --rm \
-  vision-language-engineering-lab:0.5.0 \
+  vision-language-engineering-lab:0.5.1 \
   models
 ```
 
 ```bash
 docker run --rm -p 8000:8000 \
   -v "$PWD/data:/app/data:ro" \
-  vision-language-engineering-lab:0.5.0 \
+  vision-language-engineering-lab:0.5.1 \
   serve --host 0.0.0.0 --port 8000
 ```
 

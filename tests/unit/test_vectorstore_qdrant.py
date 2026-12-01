@@ -177,19 +177,23 @@ def _install_fake_qdrant() -> FakeQdrantClient:
     client = FakeQdrantClient()
 
     models = types.ModuleType("qdrant_client.http.models")
-    models.Distance = type("Distance", (), {"COSINE": COSINE})()
+    models_any: Any = models
+    models_any.Distance = type("Distance", (), {"COSINE": COSINE})()
     # Make `.name` work on the enum-like value and comparisons simple.
-    models.COSINE = COSINE
-    models.PointStruct = _PointStruct
-    models.VectorParams = _VectorParams
+    models_any.COSINE = COSINE
+    models_any.PointStruct = _PointStruct
+    models_any.VectorParams = _VectorParams
 
     package = types.ModuleType("qdrant_client")
-    package.QdrantClient = lambda **kwargs: client
-    package.http = types.ModuleType("qdrant_client.http")
-    package.http.models = models
+    http_module = types.ModuleType("qdrant_client.http")
+    package_any: Any = package
+    http_any: Any = http_module
+    package_any.QdrantClient = lambda **kwargs: client
+    package_any.http = http_module
+    http_any.models = models
 
     sys.modules["qdrant_client"] = package
-    sys.modules["qdrant_client.http"] = package.http
+    sys.modules["qdrant_client.http"] = http_module
     sys.modules["qdrant_client.http.models"] = models
     return client
 
@@ -207,7 +211,9 @@ def test_add_creates_collection_with_real_dimension(client: FakeQdrantClient) ->
     store.add(embeddings, ["a", "b"], ids=["id-1", "id-2"])
     # The collection must have been created with the real dimension (2), not 0.
     info = client.get_collection("test")
-    assert info.config.params.vectors.size == 2
+    vectors = info.config.params.vectors
+    assert vectors is not None
+    assert vectors.size == 2
     assert store._embedding_dimension == 2
 
 

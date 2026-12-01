@@ -8,6 +8,34 @@ Research Profile: https://www.researchgate.net/profile/Ghanmi-Helmi
 
 # Changelog
 
+## 0.5.1 — 2026-12-01: Streamlit lab UI
+
+### Interactive lab
+
+- Add the optional Streamlit front-end under `vlm_engineering.ui` with eight
+  pages: Overview, OCR & Parse, Ingest → Chunks, VLM Playground, Extraction,
+  Embed & Rerank, Index & Query, and Evaluation.
+- Add the `[ui]` extra (`streamlit`, `pandas`). The package still imports
+  without Streamlit: the adapter is plain Python and the heavy/optional
+  backends are loaded lazily.
+- Add `LocalBackend` (in-process) and `HttpBackend` (against `vlm-lab serve`)
+  adapters behind a shared `LabBackend` protocol, covering OCRia-nano model
+  management, parsing, ingestion, describe/analyze, NuExtract3 extraction,
+  embedding, reranking, indexing, visual RAG and retrieval evaluation.
+- HTTP mode reuses the service's asynchronous job flow for ingestion, indexing
+  and evaluation; local mode enforces the configured media root for inputs and
+  index outputs.
+- Document the install, run command, backend modes, page reference and
+  troubleshooting in `docs/streamlit-lab.md`, linked from the README.
+- Add adapter unit tests covering the local media-root policy, result
+  serialization, HTTP request shapes, job polling and error mapping.
+
+### Validation
+
+- Keep the deterministic suite independent of Streamlit; the presentation layer
+  is excluded from the coverage floor while `ui/backend.py` stays measured.
+- Fix the `mypy .` errors in the fake qdrant-client test module.
+
 ## 0.5.0 — 2026-11-20: NuExtract3 document extraction
 
 ### Document extraction
