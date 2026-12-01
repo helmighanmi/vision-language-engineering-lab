@@ -79,21 +79,57 @@ class QdrantVectorStore:
         )
         self.collection = collection
         self._model_revision: str | None = None
+        # The embedding dimension is not known at construction time; the
+        # collection is created lazily on first add() with the real dimension
+        # instead of a placeholder size=0 (which Qdrant rejects).
         self._embedding_dimension: int | None = None
-        self._ensure_collection()
 
-    def _ensure_collection(self) -> None:
-        """Create the collection if it does not exist, with lazy dimension detection."""
+    def _is_not_found_error(self, exc: Exception) -> bool:
+        """Best-effort check whether a Qdrant error means "collection missing".
+
+        qdrant-client is optional, so its exception classes are not imported
+        here; inspect the message and any exposed status code instead.
+        """
+        message = str(exc).lower()
+        if "not found" in message or "404" in message:
+            return True
+        return getattr(exc, "status_code", None) == 404 or getattr(
+            exc, "status_code", None
+        ) == getattr(exc, "code", None)
+
+    def _ensure_collection(self, size: int) -> None:
+        """Ensure the collection exists with the real vector ``size``.
+
+        Creates the collection on first use with the actual embedding
+        dimension (never a placeholder 0). When the collection already
+        exists, verifies its dimension matches ``size`` and records it so
+        later queries can be validated. Connection/auth errors are not
+        masked as "collection missing" and are re-raised.
+        """
         try:
-            self.client.get_collection(collection_name=self.collection)
-        except Exception:
+            info = self.client.get_collection(collection_name=self.collection)
+        except Exception as exc:  # noqa: BLE001 - translate to a precise failure below
+            if not self._is_not_found_error(exc):
+                raise
             self.client.create_collection(
                 collection_name=self.collection,
                 vectors_config=self._VectorParams(
-                    size=0,  # lazily determined on first add
+                    size=size,
                     distance=self._Distance.COSINE,
                 ),
             )
+            self._embedding_dimension = size
+            return
+        vectors_config = getattr(info.config.params, "vectors", None)
+        existing_size = getattr(vectors_config, "size", None)
+        if existing_size is not None and existing_size != size:
+            raise InputValidationError(
+                f"Collection '{self.collection}' has vector size {existing_size}; "
+                f"incoming embeddings have dimension {size}. "
+                "Use a new collection for a new embedding schema instead of "
+                "recreating an existing index."
+            )
+        self._embedding_dimension = existing_size or size
 
     def set_model_revision(self, revision: str | None) -> None:
         """Track model revision for cache invalidation.
@@ -147,15 +183,12 @@ class QdrantVectorStore:
         resolved_ids = list(ids) if ids is not None else [f"id-{i}" for i in range(len(items))]
         if len(resolved_ids) != len(items):
             raise InputValidationError("ids must match the number of items.")
-        existing = self.client.get_collection(collection_name=self.collection)
-        existing_size = (
-            existing.config.params.vectors.size
-            if existing.config.params.vectors is not None
-            else None
-        )
-        if existing_size is not None and existing_size != matrix.shape[1]:
+        # Create (or verify) the collection with the real embedding dimension
+        # before indexing anything. A placeholder size=0 is never used.
+        self._ensure_collection(matrix.shape[1])
+        if self._embedding_dimension is not None and self._embedding_dimension != matrix.shape[1]:
             raise InputValidationError(
-                f"Collection '{self.collection}' has vector size {existing_size}; "
+                f"Collection '{self.collection}' has vector size {self._embedding_dimension}; "
                 f"incoming embeddings have dimension {matrix.shape[1]}. "
                 "Use a new collection for a new embedding schema instead of "
                 "recreating an existing index."
@@ -191,22 +224,29 @@ class QdrantVectorStore:
         self.client.upsert(collection_name=self.collection, points=points)
 
     def _id_to_position(self) -> dict[str, int]:
-        """Return a mapping of logical IDs to their positions in the store.
+        """Return a mapping of logical chunk IDs to their positions.
 
-        This is a best-effort query; Qdrant does not expose a direct
-        position mapping, so we derive it from the existing collection
-        point count at index time.
+        Qdrant does not expose a direct position mapping, so we scroll the
+        collection and read each point's ``chunk_id`` payload. Best-effort:
+        any failure returns an empty mapping so duplicate detection degrades
+        gracefully instead of crashing indexing.
         """
         try:
-            info = self.client.get_collection(collection_name=self.collection)
-            return {
-                str(uuid.UUID(point_id)): idx
-                for idx, point_id in enumerate(
-                    info.result.points if hasattr(info, "result") else []
-                )
-            }
-        except Exception:
+            records, _ = self.client.scroll(
+                collection_name=self.collection,
+                limit=10000,
+                with_payload=True,
+                with_vectors=False,
+            )
+        except Exception:  # noqa: BLE001 - degrade gracefully on scroll failure
             return {}
+        mapping: dict[str, int] = {}
+        for index, record in enumerate(records or []):
+            payload = getattr(record, "payload", None) or {}
+            chunk_id = payload.get("chunk_id")
+            if chunk_id is not None:
+                mapping[str(chunk_id)] = index
+        return mapping
 
     def search(
         self,
@@ -314,8 +354,8 @@ class QdrantVectorStore:
         self.client.delete_collection(collection_name=self.collection)
         self._embedding_dimension = None
         self._model_revision = None
-        # Recreate an empty collection with the default config.
-        self._ensure_collection()
+        # The collection is recreated lazily with the real dimension on the
+        # next add(); do not recreate a placeholder-empty collection here.
 
     def persist(self, path: str | Path) -> None:
         # Qdrant is server-side persistent; this is a no-op for compatibility.
@@ -343,12 +383,13 @@ class QdrantVectorStore:
         """
         try:
             info = self.client.get_collection(collection_name=self.collection)
-            vectors_config = info.config.params.vectors
+            vectors_config = getattr(info.config.params, "vectors", None)
+            distance = getattr(vectors_config, "distance", None)
             return {
                 "collection_name": self.collection,
                 "points_count": int(info.points_count),
-                "vector_size": vectors_config.size if vectors_config.size else 0,
-                "distance_metric": info.config.distance.name,
+                "vector_size": int(getattr(vectors_config, "size", 0) or 0),
+                "distance_metric": distance.name if distance is not None else "unknown",
                 "model_revision": self._model_revision or "none",
                 "embedding_dimension": self._embedding_dimension or 0,
             }
