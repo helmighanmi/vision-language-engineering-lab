@@ -300,6 +300,40 @@ class _FakeStore:
         return self.results[:top_k]
 
 
+class _FakeSqliteStore:
+    """Stand-in for SqliteVecVectorStore that records the path it was given."""
+
+    def __init__(self, path: str | Path | None = None, **options: Any) -> None:
+        self.path = path
+        self.options = options
+        self.added: Any = None
+        self.persisted: Any = None
+
+    def add(
+        self,
+        embeddings: np.ndarray,
+        items: list[object],
+        *,
+        ids: list[str] | None = None,
+    ) -> None:
+        self.added = (embeddings, items, ids)
+
+    def persist(self, path: str | Path) -> None:
+        self.persisted = path
+
+    def count(self) -> int:
+        return 0
+
+    def search(
+        self,
+        query_embedding: np.ndarray,
+        *,
+        top_k: int = 5,
+        filter: dict[str, object] | None = None,
+    ) -> list[SearchResult]:
+        return []
+
+
 class _FakeAnalysisGenerator:
     """Returns a valid structured analysis for pipeline ingestion."""
 
@@ -657,6 +691,43 @@ def test_index_job_persists_into_the_output_root(tmp_path: Path) -> None:
     }
     assert harness.store.added[0]["ids"] == ["c1", "c2"]
     assert harness.store.persisted[0] == (harness.output / "index" / "main").resolve()
+
+
+def test_index_defaults_to_configured_store_and_store_path(tmp_path: Path) -> None:
+    media = tmp_path / "media"
+    media.mkdir()
+    output = tmp_path / "output"
+    output.mkdir()
+    config = ServiceConfig(
+        media_root=media,
+        output_root=output,
+        store="sqlite-vec",
+        store_path="custom-index",
+    )
+    fake_store = _FakeSqliteStore()
+    runtime = ServiceRuntime(
+        config,
+        generator=_FakeGenerator(),
+        embedder=_FakeEmbedder(),
+        reranker=_FakeReranker(),
+        stores={"sqlite-vec": fake_store},
+    )
+    app = create_app(config)
+    app.state.runtime = runtime
+    client = TestClient(app)
+
+    # Neither store nor output is provided: both should fall back to the
+    # configured values so index and query hit the same sqlite-vec file.
+    response = client.post("/v1/index", json={"chunks": [{"chunk_id": "c1", "text": "alpha"}]})
+    assert response.status_code == 202, response.text
+    status = _wait_for_job(client, response.json()["job_id"])
+    assert status["status"] == "completed"
+    assert str(fake_store.persisted).endswith("custom-index"), fake_store.persisted
+    assert status["result"] == {
+        "indexed": 1,
+        "store": "sqlite-vec",
+        "output": "custom-index",
+    }
 
 
 def test_index_rejects_output_outside_the_root(tmp_path: Path) -> None:
