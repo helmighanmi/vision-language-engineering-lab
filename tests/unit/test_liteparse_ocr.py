@@ -281,9 +281,9 @@ def test_constructor_rejects_invalid_options(kwargs: dict[str, Any]) -> None:
         LiteParseOCR(**kwargs)
 
 
-def test_constructor_tesseract_default_dpi() -> None:
-    parser = LiteParseOCR(backend="tesseract")
-    assert parser.dpi == DEFAULT_DPI["tesseract"]
+def test_constructor_rejects_removed_tesseract_backend() -> None:
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        LiteParseOCR(backend="tesseract")
 
 
 def test_constructor_custom_dpi() -> None:
@@ -299,10 +299,6 @@ def test_is_available(fake_liteparse) -> None:
 def test_is_available_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "liteparse", None)
     assert LiteParseOCR.is_available() is False
-
-
-def test_models_installed_tesseract() -> None:
-    assert LiteParseOCR(backend="tesseract").models_installed() is True
 
 
 def test_models_installed_with_models(fake_liteparse) -> None:
@@ -328,8 +324,6 @@ def test_ensure_models_requires_license(fake_liteparse, tmp_path: Path) -> None:
     parser = LiteParseOCR()
     with pytest.raises(InputValidationError, match="accept_license"):
         parser.ensure_models()
-    # Tesseract needs no download.
-    assert LiteParseOCR(backend="tesseract").ensure_models() is None
 
 
 def test_ensure_models_when_already_installed(fake_liteparse) -> None:
@@ -554,7 +548,8 @@ def test_context_manager(fake_liteparse, tmp_path: Path) -> None:
 def test_pull_models_validation() -> None:
     with pytest.raises(InputValidationError, match="backend"):
         pull_models("bad")
-    assert pull_models("tesseract") is None
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        pull_models("tesseract")
     with pytest.raises(InputValidationError, match="accept_license"):
         pull_models("ocria-nano")
 
@@ -588,7 +583,8 @@ def test_list_models(fake_liteparse) -> None:
 def test_remove_models(fake_liteparse) -> None:
     with pytest.raises(InputValidationError, match="backend"):
         remove_models("bad")
-    assert remove_models("tesseract") is None
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        remove_models("tesseract")
     assert remove_models("ocria-nano") == "removed ocria-nano"
     FakeModels.rm_error = RuntimeError("boom")
     with pytest.raises(OCRError, match="Could not remove"):

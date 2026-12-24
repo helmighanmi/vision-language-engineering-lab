@@ -60,7 +60,7 @@ def _run_ingest(
         Path(entry).suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS for entry in entries
     ):
         raise InputValidationError(
-            "PDF/Office ingestion requires ocr_backend=ocria-nano (or tesseract)."
+            "PDF/Office ingestion requires ocr_backend=ocria-nano."
         )
 
     generator: Any = None if payload.no_vlm else runtime.generator
@@ -136,7 +136,7 @@ def ingest(
         Path(entry).suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS for entry in entries
     ):
         raise InputValidationError(
-            "PDF/Office ingestion requires ocr_backend=ocria-nano (or tesseract)."
+            "PDF/Office ingestion requires ocr_backend=ocria-nano."
         )
     job = registry.create("ingest")
     background.add_task(

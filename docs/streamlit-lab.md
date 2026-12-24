@@ -21,7 +21,7 @@ Install the extras for the features you plan to use:
 
 | Feature | Extra |
 | --- | --- |
-| OCR / document parsing (OCRia-nano, Tesseract) | `[ocr]` |
+| OCR / document parsing (LiteParse / OCRia-nano) | `[ocr]` |
 | Qwen3-VL generation and structured analysis | `[qwen]` |
 | Embedding, reranking, retrieval | `[qwen]` |
 | Persistent `sqlite-vec` / `qdrant` stores | `[stores]` |

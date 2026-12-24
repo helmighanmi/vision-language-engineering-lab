@@ -283,8 +283,10 @@ class IngestRequest(BaseModel):
     @field_validator("ocr_backend")
     @classmethod
     def _valid_ocr_backend(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and value not in ("none", "tesseract", "ocria-nano"):
-            raise ValueError("ocr_backend must be none, tesseract, or ocria-nano.")
+        if value == "tesseract":
+            raise ValueError("The tesseract OCR backend was removed; use ocria-nano.")
+        if value is not None and value not in ("none", "ocria-nano"):
+            raise ValueError("ocr_backend must be none or ocria-nano.")
         return value
 
     @model_validator(mode="after")
@@ -360,8 +362,10 @@ class ParseRequest(BaseModel):
     @field_validator("ocr_backend")
     @classmethod
     def _valid_backend(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and value not in ("tesseract", "ocria-nano"):
-            raise ValueError("ocr_backend must be tesseract or ocria-nano.")
+        if value == "tesseract":
+            raise ValueError("The tesseract OCR backend was removed; use ocria-nano.")
+        if value is not None and value not in ("ocria-nano",):
+            raise ValueError("ocr_backend must be ocria-nano.")
         return value
 
 

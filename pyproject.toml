@@ -223,7 +223,10 @@ testpaths = [
   "tests",
 ]
 addopts = "-ra -q"
-markers = ["real_model: opt-in large model tests; require VLM_RUN_REAL_MODEL_TESTS=1"]
+markers = [
+  "real_model: opt-in large model tests; require VLM_RUN_REAL_MODEL_TESTS=1",
+  "real_ocr: opt-in OCRia-nano extraction tests; require VLM_RUN_REAL_OCR_TESTS=1 and installed weights",
+]
 
 
 # ---------------------------------------------------------------------------

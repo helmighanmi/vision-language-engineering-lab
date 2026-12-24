@@ -33,6 +33,7 @@ from vlm_engineering.service.schemas import (  # noqa: E402
     JobStatusResponse,
     ModelInfo,
     ModelsResponse,
+    ParseRequest,
     QueryRequest,
     QueryResponse,
     RerankRequest,
@@ -159,6 +160,20 @@ def test_ingest_request_requires_at_least_one_image() -> None:
 def test_ingest_request_rejects_blank_image_paths() -> None:
     with pytest.raises(ValidationError):
         IngestRequest(images=["page.png", "  "])
+
+
+def test_ocr_backend_schemas_accept_ocria_nano_and_reject_tesseract() -> None:
+    assert IngestRequest(images=["page.png"], ocr_backend="ocria-nano").ocr_backend == "ocria-nano"
+    assert IngestRequest(images=["page.png"], ocr_backend="none").ocr_backend == "none"
+    with pytest.raises(ValidationError, match="tesseract.*removed"):
+        IngestRequest(images=["page.png"], ocr_backend="tesseract")
+    with pytest.raises(ValidationError, match="none or ocria-nano"):
+        IngestRequest(images=["page.png"], ocr_backend="bogus")
+    assert ParseRequest(document="page.pdf", ocr_backend="ocria-nano").ocr_backend == "ocria-nano"
+    with pytest.raises(ValidationError, match="tesseract.*removed"):
+        ParseRequest(document="page.pdf", ocr_backend="tesseract")
+    with pytest.raises(ValidationError, match="ocria-nano"):
+        ParseRequest(document="page.pdf", ocr_backend="none")
 
 
 def test_ingest_result_item_errors_default_empty() -> None:

@@ -15,12 +15,12 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from .documents.chunking import VisualChunkBuilder
 from .documents.schemas import NativePageContent
 from .documents.visual_analysis import analyze_visual_document
-from .evaluation import evaluate, load_chunks, load_evaluation_cases
+from .evaluation import EvaluationCase, evaluate, load_chunks, load_evaluation_cases
 from .exceptions import InputValidationError, OptionalDependencyError, VLMEngineeringError
 from .extraction import NuExtract3Extractor, create_nuextract3_extractor
 from .inputs import normalize_input
@@ -186,7 +186,7 @@ def cmd_ocr(args: argparse.Namespace) -> int:
             from_dir=args.from_dir,
             quiet=args.quiet,
         )
-        print(path if path is not None else f"{args.backend} needs no download")
+        print(path if path is not None else f"{args.backend} models are already available")
         return 0
 
     if args.ocr_command == "rm":
@@ -283,21 +283,30 @@ def _ocr_backend(args: argparse.Namespace) -> str:
     return backend
 
 
-def _retrieval_options(args: argparse.Namespace) -> dict:
-    return {
-        name: getattr(args, name)
-        for name in (
-            "model_size",
-            "model_id",
-            "model_path",
-            "revision",
-            "device",
-            "cache_folder",
-            "local_files_only",
-            "trust_remote_code",
-            "batch_size",
-        )
-    }
+class _RetrievalOptions(TypedDict):
+    model_size: str | None
+    model_id: str | None
+    model_path: str | None
+    revision: str | None
+    device: str | None
+    cache_folder: str | None
+    local_files_only: bool
+    trust_remote_code: bool
+    batch_size: int
+
+
+def _retrieval_options(args: argparse.Namespace) -> _RetrievalOptions:
+    return _RetrievalOptions(
+        model_size=args.model_size,
+        model_id=args.model_id,
+        model_path=args.model_path,
+        revision=args.revision,
+        device=args.device,
+        cache_folder=args.cache_folder,
+        local_files_only=args.local_files_only,
+        trust_remote_code=args.trust_remote_code,
+        batch_size=args.batch_size,
+    )
 
 
 def cmd_embed(args: argparse.Namespace) -> int:
@@ -370,7 +379,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     )
     max_k = max(k_values)
 
-    def retrieve(case):
+    def retrieve(case: EvaluationCase) -> list[Any]:
         query = normalize_input(case.retrieval_input())
         vector = embedder.encode([query], prompt=args.prompt)[0]
         return [result.item for result in index.search(vector, top_k=max_k)]
@@ -415,15 +424,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     ocr = sub.add_parser(
         "ocr",
-        help="Manage LiteParse OCR models (OCRia-nano / Tesseract).",
+        help="Manage LiteParse OCRia-nano models.",
     )
     ocr_sub = ocr.add_subparsers(dest="ocr_command", required=True)
     ocr_common = argparse.ArgumentParser(add_help=False)
     ocr_common.add_argument(
         "--backend",
-        choices=("ocria-nano", "tesseract"),
+        choices=("ocria-nano",),
         default="ocria-nano",
-        help="OCR backend; defaults to ocria-nano.",
+        help="OCR backend; only ocria-nano is supported.",
     )
     ocr_pull = ocr_sub.add_parser(
         "pull",
@@ -465,7 +474,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="markdown",
         help="Output format; defaults to markdown.",
     )
-    parse.add_argument("--ocr-backend", choices=("ocria-nano", "tesseract"), default="ocria-nano")
+    parse.add_argument(
+        "--ocr-backend",
+        choices=("ocria-nano",),
+        default="ocria-nano",
+        help="OCR backend; only ocria-nano is supported.",
+    )
     parse.add_argument("--dpi", type=float, help="Page rendering DPI.")
     parse.add_argument("--pages", help='Page selection, e.g. "1-5,10".')
     parse.add_argument("--max-pages", type=int, default=1000)
@@ -492,7 +506,7 @@ def build_parser() -> argparse.ArgumentParser:
     parse.add_argument("--page-image-dir", type=Path, help="Directory for page PNG renders.")
     parse.add_argument("--pool-size", type=int, default=0, help="Worker-process pool size.")
     parse.add_argument("--timeout", type=float, help="Hard per-parse timeout in seconds.")
-    parse.add_argument("--ocr-language", help="Tesseract language code (ignored by OCRia-nano).")
+    parse.add_argument("--ocr-language", help="Optional OCR language code passed to LiteParse.")
     parse.add_argument("--quiet", action="store_true", help="Suppress parser progress output.")
     parse.add_argument("--output", type=Path, help="Write the result to this file.")
     parse.set_defaults(func=cmd_parse)
@@ -650,7 +664,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest.add_argument(
         "--ocr-backend",
-        choices=("none", "tesseract", "ocria-nano"),
+        choices=("none", "ocria-nano"),
         default="none",
         help="OCR/document parser backend; defaults to none.",
     )
@@ -778,7 +792,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         for entry in entries
     ):
         raise InputValidationError(
-            "PDF/Office ingestion requires --ocr-backend ocria-nano (or tesseract)."
+            "PDF/Office ingestion requires --ocr-backend ocria-nano."
         )
 
     page_image_dir = args.page_image_dir

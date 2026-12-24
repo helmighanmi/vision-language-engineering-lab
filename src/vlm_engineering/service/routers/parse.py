@@ -62,7 +62,7 @@ def parse_document(payload: ParseRequest, request: Request) -> ParseResponse:
     backend = payload.ocr_backend or config.ocr_backend
     if backend == "none":
         raise InputValidationError(
-            "Parsing requires ocr_backend=ocria-nano or tesseract; "
+            "Parsing requires ocr_backend=ocria-nano; "
             "configure VLM_SERVICE_OCR_BACKEND or set ocr_backend in the request."
         )
 

@@ -37,7 +37,7 @@ from ..exceptions import (
 
 BackendMode = Literal["local", "http"]
 
-OCR_BACKENDS: tuple[str, ...] = ("ocria-nano", "tesseract")
+OCR_BACKENDS: tuple[str, ...] = ("ocria-nano",)
 PARSE_FORMATS: tuple[str, ...] = ("markdown", "text", "json")
 IMAGE_MODES: tuple[str, ...] = ("placeholder", "off", "embed")
 
@@ -86,9 +86,7 @@ class OcrStatus:
 
     @property
     def ready(self) -> bool:
-        return self.liteparse_available and (
-            self.models_installed or self.backend == "tesseract"
-        )
+        return self.liteparse_available and self.models_installed
 
 
 @dataclass(frozen=True)
@@ -456,7 +454,7 @@ class LocalBackend:
             detail = (
                 'Install the OCR extra: pip install "vision-language-engineering-lab[ocr]"'
             )
-        elif backend == "ocria-nano" and not models_installed:
+        elif not models_installed:
             detail = (
                 "OCRia-nano weights are not installed. Accept the license and pull them below."
             )
@@ -579,10 +577,12 @@ class LocalBackend:
         model_size: str | None = None,
         model_source: str | None = None,
     ) -> IngestOutcome:
-        if ocr_backend not in ("none", *OCR_BACKENDS):
+        if ocr_backend == "tesseract":
             raise InputValidationError(
-                "ocr_backend must be none, ocria-nano, or tesseract."
+                "The tesseract OCR backend was removed; use 'ocria-nano'."
             )
+        if ocr_backend not in ("none", *OCR_BACKENDS):
+            raise InputValidationError("ocr_backend must be none or ocria-nano.")
         if not paths:
             raise InputValidationError("Provide at least one image or document to ingest.")
 
@@ -1271,10 +1271,12 @@ class HttpBackend:
         model_size: str | None = None,
         model_source: str | None = None,
     ) -> IngestOutcome:
-        if ocr_backend not in ("none", *OCR_BACKENDS):
+        if ocr_backend == "tesseract":
             raise InputValidationError(
-                "ocr_backend must be none, ocria-nano, or tesseract."
+                "The tesseract OCR backend was removed; use 'ocria-nano'."
             )
+        if ocr_backend not in ("none", *OCR_BACKENDS):
+            raise InputValidationError("ocr_backend must be none or ocria-nano.")
         if not paths:
             raise InputValidationError("Provide at least one image or document to ingest.")
 
@@ -1673,6 +1675,10 @@ def build_backend(
 
 
 def _require_ocr_backend(backend: str) -> None:
+    if backend == "tesseract":
+        raise InputValidationError(
+            "The tesseract OCR backend was removed; use 'ocria-nano'."
+        )
     if backend not in OCR_BACKENDS:
         raise InputValidationError(
             "OCR backend must be one of: " + ", ".join(OCR_BACKENDS) + "."

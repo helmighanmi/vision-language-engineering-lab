@@ -8,6 +8,19 @@ Research Profile: https://www.researchgate.net/profile/Ghanmi-Helmi
 
 # Changelog
 
+## Unreleased
+
+### OCR backend cleanup
+
+- Remove the `tesseract` OCR backend from the adapter, CLI, service, UI and
+  documentation; only `ocria-nano` (and `none` to disable OCR) is accepted.
+  Existing `tesseract` configuration fails early with a migration message.
+- Clarify the OCRia-nano requirements in docs: `[ocr]` is optional, weights are
+  never downloaded implicitly, model files come through `liteparse.models`, and
+  unit tests mock LiteParse.
+- Add real document fixtures and opt-in `real_ocr` end-to-end tests
+  (`VLM_RUN_REAL_OCR_TESTS=1`) covering the diagram PDF/image pair.
+
 ## 0.5.1 — 2026-12-01: Streamlit lab UI
 
 ### Interactive lab

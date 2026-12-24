@@ -37,7 +37,7 @@ def test_dependency_contract():
 
 def test_normal_ci_excludes_real_models():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    assert '-m "not real_model"' in workflow
+    assert '-m "not real_model and not real_ocr"' in workflow
     assert "QwenVLEmbedder" in workflow
     assert "QwenVLReranker" in workflow
     assert "MultimodalRAGPipeline" in workflow

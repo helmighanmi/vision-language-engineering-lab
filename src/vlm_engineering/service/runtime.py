@@ -259,7 +259,7 @@ class ServiceRuntime:
         config = self.config
         if config.ocr_backend == "none":
             raise InputValidationError(
-                "OCR is disabled; configure VLM_SERVICE_OCR_BACKEND=ocria-nano or tesseract."
+                "OCR is disabled; configure VLM_SERVICE_OCR_BACKEND=ocria-nano."
             )
         from ..ingestion.liteparse_backend import LiteParseOCR
 
@@ -287,7 +287,7 @@ class ServiceRuntime:
         config = self.config
         if config.ocr_backend == "none" and "backend" not in overrides:
             raise InputValidationError(
-                "OCR is disabled; configure VLM_SERVICE_OCR_BACKEND=ocria-nano or tesseract."
+                "OCR is disabled; configure VLM_SERVICE_OCR_BACKEND=ocria-nano."
             )
         from ..ingestion.liteparse_backend import LiteParseOCR
 

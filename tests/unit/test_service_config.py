@@ -307,3 +307,12 @@ def test_empty_secret_is_rejected_when_constructed_directly() -> None:
 def test_from_env_falls_back_to_process_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VLM_SERVICE_MAX_CONCURRENCY", "7")
     assert ServiceConfig.from_env().max_concurrency == 7
+
+
+def test_ocr_backend_configuration_accepts_ocria_nano_and_rejects_tesseract() -> None:
+    assert ServiceConfig.from_env({"VLM_SERVICE_OCR_BACKEND": "ocria-nano"}).ocr_backend == "ocria-nano"
+    assert ServiceConfig.from_env({"VLM_SERVICE_OCR_BACKEND": "none"}).ocr_backend == "none"
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        ServiceConfig.from_env({"VLM_SERVICE_OCR_BACKEND": "tesseract"})
+    with pytest.raises(InputValidationError, match="VLM_SERVICE_OCR_BACKEND"):
+        ServiceConfig.from_env({"VLM_SERVICE_OCR_BACKEND": "bogus"})

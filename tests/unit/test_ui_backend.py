@@ -102,6 +102,22 @@ def test_local_backend_rejects_invalid_ocr_backend() -> None:
         LocalBackend().ocr_status("bogus")
 
 
+def test_local_backend_rejects_removed_tesseract_backend(tmp_path: Path) -> None:
+    backend = LocalBackend(media_root=tmp_path)
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        backend.ocr_status("tesseract")
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        backend.ingest([], ocr_backend="tesseract")
+
+
+def test_http_backend_rejects_removed_tesseract_backend() -> None:
+    backend = HttpBackend("http://example.com")
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        backend.parse("/data/a.pdf", backend="tesseract")
+    with pytest.raises(InputValidationError, match="tesseract.*removed"):
+        backend.ingest([], ocr_backend="tesseract")
+
+
 def test_local_backend_extract_requires_template_or_markdown(tmp_path: Path) -> None:
     backend = LocalBackend(media_root=tmp_path)
     with pytest.raises(InputValidationError, match="template"):

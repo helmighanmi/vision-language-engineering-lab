@@ -69,7 +69,7 @@ with col_a:
         "OCR / parser backend",
         ("none", *OCR_BACKENDS),
         key="ingest_ocr_backend",
-        help="Use ocria-nano or tesseract for PDFs and Office documents.",
+        help="Use ocria-nano for PDFs and Office documents.",
     )
 with col_b:
     source_file = st.text_input("Source file label", value="images", key="ingest_source")

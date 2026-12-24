@@ -75,7 +75,7 @@ DEFAULT_JOB_TTL = 900.0
 DEFAULT_MAX_JOBS = 256
 SUPPORTED_PROVIDERS = ("qwen", "openai-compatible")
 SUPPORTED_STORES = ("memory", "sqlite-vec", "qdrant")
-SUPPORTED_OCR_BACKENDS = ("none", "tesseract", "ocria-nano")
+SUPPORTED_OCR_BACKENDS = ("none", "ocria-nano")
 DEFAULT_OCR_MAX_PAGES = 1000
 
 _RATE_LIMIT_PERIODS = {
@@ -266,6 +266,10 @@ class ServiceConfig:
             raise InputValidationError(f"{QDRANT_HTTPS_ENV} must be a boolean.")
 
     def _validate_ocr_settings(self) -> None:
+        if self.ocr_backend == "tesseract":
+            raise InputValidationError(
+                f"{OCR_BACKEND_ENV} tesseract backend was removed; use 'ocria-nano'."
+            )
         if self.ocr_backend not in SUPPORTED_OCR_BACKENDS:
             options = ", ".join(SUPPORTED_OCR_BACKENDS)
             raise InputValidationError(f"{OCR_BACKEND_ENV} must be one of: {options}.")

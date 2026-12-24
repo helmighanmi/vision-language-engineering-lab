@@ -341,6 +341,9 @@ print(analysis.to_dict())
 ```python
 from vlm_engineering.ingestion import LiteParseOCR
 
+# Requires the optional [ocr] extra and accepted OCRia-nano weights:
+#   pip install -e ".[ocr]"
+#   vlm-lab ocr pull --backend ocria-nano --accept-license
 parser = LiteParseOCR(backend="ocria-nano", extract_images=True)
 pages = parser.parse_document("data/some.pdf")
 
@@ -641,7 +644,14 @@ Document OCR (LiteParse / OCRia-nano):
 
 ```bash
 python -m pip install -e ".[ocr]"
+vlm-lab ocr pull --backend ocria-nano --accept-license
 ```
+
+The `[ocr]` extra is optional, and the OCRia-nano-1 weights are licensed
+separately and are never downloaded implicitly. Only the `ocria-nano` backend
+is supported (`none` disables OCR). Unit tests mock LiteParse; real-weight
+extraction tests are opt-in with `VLM_RUN_REAL_OCR_TESTS=1`. See
+[`docs/ocr-backends.md`](docs/ocr-backends.md) for caveats and details.
 
 Runtime YAML profiles:
 

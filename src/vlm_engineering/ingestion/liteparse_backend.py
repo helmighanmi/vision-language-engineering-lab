@@ -33,10 +33,10 @@ from ..exceptions import (
 )
 from .ocr import OCRTextItem, ParsedImage, ParsedPage
 
-OCR_BACKENDS = ("ocria-nano", "tesseract")
+OCR_BACKENDS = ("ocria-nano",)
 OUTPUT_FORMATS = ("markdown", "text", "json")
 IMAGE_MODES = ("placeholder", "off", "embed")
-DEFAULT_DPI = {"ocria-nano": 250.0, "tesseract": 150.0}
+DEFAULT_DPI = {"ocria-nano": 250.0}
 
 _INSTALL_HINT = (
     'Document OCR needs the [ocr] extra: '
@@ -51,6 +51,19 @@ _LICENSE_HINT = (
     "Review the model license and rerun with --accept-license (or "
     "accept_license=True) to download them."
 )
+_TESSERACT_REMOVED_HINT = (
+    "The tesseract OCR backend was removed; use 'ocria-nano' "
+    "(or 'none' to disable OCR)."
+)
+
+
+def _validate_backend(backend: str) -> None:
+    """Validate a LiteParse OCR backend and explain removed options."""
+    if backend == "tesseract":
+        raise InputValidationError(_TESSERACT_REMOVED_HINT)
+    if backend not in OCR_BACKENDS:
+        options = ", ".join(OCR_BACKENDS)
+        raise InputValidationError(f"OCR backend must be one of: {options}.")
 
 
 def _liteparse():
@@ -141,12 +154,11 @@ class LiteParseOCR:
 
     Args:
         backend:
-            ``"ocria-nano"`` (default) or ``"tesseract"``.
+            ``"ocria-nano"`` (the only supported OCR backend).
         output_format:
             ``"markdown"`` (default), ``"text"`` or ``"json"``.
         dpi:
-            Page rendering DPI. Defaults to 250 for OCRia-nano and 150 for
-            Tesseract.
+            Page rendering DPI. Defaults to 250 (OCRia-nano).
         extract_blocks:
             Include classified layout/table blocks in :class:`ParsedPage.blocks`.
         extract_images:
@@ -187,9 +199,7 @@ class LiteParseOCR:
         quiet: bool = True,
         parser_options: dict[str, Any] | None = None,
     ) -> None:
-        if backend not in OCR_BACKENDS:
-            options = ", ".join(OCR_BACKENDS)
-            raise InputValidationError(f"OCR backend must be one of: {options}.")
+        _validate_backend(backend)
         if output_format not in OUTPUT_FORMATS:
             options = ", ".join(OUTPUT_FORMATS)
             raise InputValidationError(f"OCR output_format must be one of: {options}.")
@@ -237,9 +247,7 @@ class LiteParseOCR:
         return True
 
     def models_installed(self) -> bool:
-        """Return True when the configured backend's weights are available."""
-        if self.backend == "tesseract":
-            return True
+        """Return True when the OCRia-nano weights are available."""
         try:
             from liteparse import models  # type: ignore[import-not-found]
         except ImportError:
@@ -257,8 +265,6 @@ class LiteParseOCR:
         from_dir: str | Path | None = None,
     ) -> Path | None:
         """Download the OCRia-nano weights after explicit license acceptance."""
-        if self.backend != "ocria-nano":
-            return None
         if not accept_license:
             raise InputValidationError(_LICENSE_HINT)
         if self.models_installed():
@@ -510,11 +516,7 @@ def pull_models(
     quiet: bool = True,
 ) -> Path | None:
     """Download a model package after explicit license acceptance."""
-    if backend not in OCR_BACKENDS:
-        options = ", ".join(OCR_BACKENDS)
-        raise InputValidationError(f"OCR backend must be one of: {options}.")
-    if backend == "tesseract":
-        return None
+    _validate_backend(backend)
     if not accept_license:
         raise InputValidationError(_LICENSE_HINT)
     try:
@@ -546,11 +548,7 @@ def list_models() -> list[str]:
 
 def remove_models(backend: str = "ocria-nano") -> str | None:
     """Remove an installed LiteParse model package."""
-    if backend not in OCR_BACKENDS:
-        options = ", ".join(OCR_BACKENDS)
-        raise InputValidationError(f"OCR backend must be one of: {options}.")
-    if backend == "tesseract":
-        return None
+    _validate_backend(backend)
     try:
         from liteparse import models  # type: ignore[import-not-found]
     except ImportError as exc:  # pragma: no cover - depends on the environment
