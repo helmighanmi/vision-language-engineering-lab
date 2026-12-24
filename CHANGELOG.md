@@ -8,13 +8,17 @@ Research Profile: https://www.researchgate.net/profile/Ghanmi-Helmi
 
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-24: OCR backend cleanup
 
-### OCR backend cleanup
+### Breaking changes
 
 - Remove the `tesseract` OCR backend from the adapter, CLI, service, UI and
   documentation; only `ocria-nano` (and `none` to disable OCR) is accepted.
-  Existing `tesseract` configuration fails early with a migration message.
+  Existing `tesseract` configuration fails early with a migration message:
+  replace it with `ocria-nano` or `none`.
+
+### OCR and documentation
+
 - Clarify the OCRia-nano requirements in docs: `[ocr]` is optional, weights are
   never downloaded implicitly, model files come through `liteparse.models`, and
   unit tests mock LiteParse.

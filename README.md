@@ -14,7 +14,7 @@ Research Profile: https://www.researchgate.net/profile/Ghanmi-Helmi
 
 The implementation lives under `src/vlm_engineering/`. Notebooks are analysis/demo clients, `examples/` provides small API examples, and `scenarios/` contains end-to-end application recipes.
 
-> **v0.5.1 compatibility target:** Python 3.11, 3.12, and 3.13.
+> **v0.6.0 compatibility target:** Python 3.11, 3.12, and 3.13.
 
 v0.3.1 introduced the two-stage multimodal retrieval stack:
 
@@ -651,7 +651,7 @@ The `[ocr]` extra is optional, and the OCRia-nano-1 weights are licensed
 separately and are never downloaded implicitly. Only the `ocria-nano` backend
 is supported (`none` disables OCR). Unit tests mock LiteParse; real-weight
 extraction tests are opt-in with `VLM_RUN_REAL_OCR_TESTS=1`. See
-[`docs/ocr-backends.md`](docs/ocr-backends.md) for caveats and details.
+[`docs/ocr-backends.md`](https://github.com/helmighanmi/vision-language-engineering-lab/blob/main/docs/ocr-backends.md) for caveats and details.
 
 Runtime YAML profiles:
 
@@ -1736,20 +1736,20 @@ docker compose run --rm \
 
 ```bash
 docker build \
-  -t vision-language-engineering-lab:0.5.1 \
+  -t vision-language-engineering-lab:0.6.0 \
   .
 ```
 
 ```bash
 docker run --rm \
-  vision-language-engineering-lab:0.5.1 \
+  vision-language-engineering-lab:0.6.0 \
   models
 ```
 
 ```bash
 docker run --rm -p 8000:8000 \
   -v "$PWD/data:/app/data:ro" \
-  vision-language-engineering-lab:0.5.1 \
+  vision-language-engineering-lab:0.6.0 \
   serve --host 0.0.0.0 --port 8000
 ```
 
