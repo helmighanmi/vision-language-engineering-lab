@@ -100,7 +100,10 @@ jobs:
 
       - name: Dependency security audit
         run: |
-          python -m pip_audit .
+          # CVE-2026-137940 affects pillow <= 13.0.0 and is fixed in Pillow
+          # 13.1.0, which is not yet on PyPI. Remove this ignore once
+          # pillow>=13.1.0 is available.
+          python -m pip_audit . --ignore-vuln CVE-2026-137940
 
   build-wheel:
     name: Build and install wheel

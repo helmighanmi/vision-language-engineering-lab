@@ -51,6 +51,19 @@ def test_core_dependencies_use_fixed_pillow_range():
     assert "pillow>=13,<14" in data["project"]["dependencies"]
 
 
+def test_pillow_audit_exception_is_narrow_and_documented():
+    """The temporary CVE ignore must stay narrow and commented everywhere."""
+    for relative in (
+        ".github/workflows/ci.yml",
+        ".github/workflows/security.yml",
+        "Makefile",
+    ):
+        text = (ROOT / relative).read_text()
+        assert "--ignore-vuln CVE-2026-137940" in text, relative
+        assert "pillow <= 13.0.0" in text, relative
+        assert "13.1.0" in text, relative
+
+
 def test_py_typed_marker_is_packaged():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert (ROOT / "src/vlm_engineering/py.typed").is_file()

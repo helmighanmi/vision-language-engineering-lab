@@ -29,7 +29,9 @@ lint:
 typecheck:
 	python -m mypy src/vlm_engineering
 
+# CVE-2026-137940 affects pillow <= 13.0.0 and is fixed in Pillow 13.1.0,
+# which is not yet on PyPI. Remove this ignore once pillow>=13.1.0 is available.
 security:
-	python -m pip_audit .
+	python -m pip_audit . --ignore-vuln CVE-2026-137940
 
 quality: lint typecheck test
