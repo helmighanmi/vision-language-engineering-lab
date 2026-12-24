@@ -151,12 +151,12 @@ notebooks = [
   "jupyterlab>=4.6.3,<5",
   "jupyter-server>=2.21,<3",
   "matplotlib>=3.9,<4",
-  "pandas>=2.2,<3",
+  "pandas>=2.2,<4",
 ]
 
 # Interactive Streamlit lab UI (OCR, ingestion, VLM, extraction).
 ui = [
-  "pandas>=2.2,<3",
+  "pandas>=2.2,<4",
   "streamlit>=1.40,<2",
 ]
 
